@@ -101,10 +101,31 @@ func main() {
 				return
 			case <-t.C:
 				if _, err := pool.Exec(ctx, `
-					UPDATE reservations r SET status = 'expired'
-					FROM bag_listings l
-					WHERE r.listing_id = l.id AND r.status = 'pending_pickup'
-					  AND (l.pickup_date + l.pickup_end) < (now() AT TIME ZONE 'Europe/Istanbul')`); err != nil {
+					WITH expired_reservations AS (
+						SELECT r.id, r.listing_id, r.quantity
+						FROM reservations r
+						JOIN bag_listings l ON l.id = r.listing_id
+						WHERE r.status = 'pending_pickup'
+						  AND (l.pickup_date + l.pickup_end) < (now() AT TIME ZONE 'Europe/Istanbul')
+						FOR UPDATE OF r
+					),
+					marked_expired AS (
+						UPDATE reservations r
+						SET status = 'expired'
+						FROM expired_reservations e
+						WHERE r.id = e.id
+						RETURNING r.id
+					),
+					expired_stock AS (
+						SELECT listing_id, SUM(quantity)::int AS quantity
+						FROM expired_reservations
+						GROUP BY listing_id
+					)
+					UPDATE bag_listings l
+					SET quantity_remaining = l.quantity_remaining + e.quantity,
+					    status = CASE WHEN l.status = 'sold_out' THEN 'published'::listing_status ELSE l.status END
+					FROM expired_stock e
+					WHERE l.id = e.listing_id`); err != nil {
 					log.Printf("expire job: %v", err)
 				}
 				if _, err := pool.Exec(ctx, `

@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -110,12 +111,31 @@ type retrieveResponse struct {
 }
 
 type refundResponse struct {
-	Status       string  `json:"status"`
-	ErrorMessage string  `json:"errorMessage"`
-	PaymentID    string  `json:"paymentId"`
-	Price        float64 `json:"price"`
-	Currency     string  `json:"currency"`
-	Retryable    bool    `json:"retryable"`
+	Status         string        `json:"status"`
+	ErrorMessage   string        `json:"errorMessage"`
+	ConversationID string        `json:"conversationId"`
+	PaymentID      string        `json:"paymentId"`
+	Price          decimalAmount `json:"price"`
+	Currency       string        `json:"currency"`
+	Retryable      bool          `json:"retryable"`
+}
+
+type decimalAmount float64
+
+func (d *decimalAmount) UnmarshalJSON(data []byte) error {
+	raw := strings.Trim(string(data), `"`)
+	if raw == "" || raw == "null" {
+		return errors.New("decimal değeri boş")
+	}
+	value, err := strconv.ParseFloat(raw, 64)
+	if err != nil {
+		return err
+	}
+	if math.IsInf(value, 0) || math.IsNaN(value) {
+		return errors.New("decimal değeri geçersiz")
+	}
+	*d = decimalAmount(value)
+	return nil
 }
 
 func splitName(name string) (string, string) {
@@ -268,8 +288,9 @@ func (s *PaymentService) CancelReservation(ctx context.Context, userID, reservat
 		return domain.ErrRefundNotRetryable
 	}
 
-	if result.PaymentID != refund.PaymentID ||
-		math.Abs(result.Price-refund.Amount) >= 0.005 ||
+	if result.ConversationID != refund.ConversationID ||
+		result.PaymentID != refund.PaymentID ||
+		math.Abs(float64(result.Price)-refund.Amount) >= 0.005 ||
 		!strings.EqualFold(result.Currency, "TRY") {
 		if persistErr := s.repo.SetRefundOutcome(ctx, refund.OrderID, refund.ConversationID, "unknown", "iyzico iade yanıtı siparişle eşleşmedi", false); persistErr != nil {
 			return fmt.Errorf("%w: iade sonucu kaydedilemedi", domain.ErrRefundPending)
