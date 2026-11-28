@@ -20,4 +20,6 @@ var (
 	ErrRefundPending       = errors.New("iade sonucu doğrulanamadı; tekrar iptal isteği göndermeyin")
 	ErrRefundFailed        = errors.New("iade tamamlanamadı")
 	ErrRefundNotRetryable  = errors.New("iade şu anda tamamlanamadı; destek ekibiyle iletişime geçin")
+	ErrPaymentProvider     = errors.New("ödeme sağlayıcısına bağlanılamadı")
+	ErrPaymentRejected     = errors.New("ödeme sağlayıcısı isteği reddetti")
 )

@@ -31,13 +31,21 @@ type PaymentService struct {
 	httpClient  *http.Client
 }
 
-type iyzicoHTTPError struct {
+type IyzicoHTTPError struct {
 	statusCode int
 	body       string
 }
 
-func (e *iyzicoHTTPError) Error() string {
+func (e *IyzicoHTTPError) Error() string {
 	return fmt.Sprintf("iyzico hata yanıtı (%d): %s", e.statusCode, e.body)
+}
+
+func (e *IyzicoHTTPError) StatusCode() int {
+	return e.statusCode
+}
+
+func (e *IyzicoHTTPError) Body() string {
+	return e.body
 }
 
 func NewPaymentService(repo *repository.PaymentRepository) *PaymentService {
@@ -68,7 +76,7 @@ func (s *PaymentService) buildAuthHeader(uriPath string, bodyJSON []byte) string
 
 func (s *PaymentService) request(ctx context.Context, uriPath string, payload any) ([]byte, error) {
 	if s.apiKey == "" || s.secretKey == "" {
-		return nil, errors.New("IYZICO_API_KEY ve IYZICO_SECRET_KEY ortam değişkenleri tanımlanmalı")
+		return nil, fmt.Errorf("%w: IYZICO_API_KEY ve IYZICO_SECRET_KEY ortam değişkenleri tanımlanmalı", domain.ErrPaymentProvider)
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -82,7 +90,7 @@ func (s *PaymentService) request(ctx context.Context, uriPath string, payload an
 	req.Header.Set("Authorization", s.buildAuthHeader(uriPath, body))
 	res, err := s.httpClient.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: iyzico bağlantısı kurulamadı", domain.ErrPaymentProvider)
 	}
 	defer res.Body.Close()
 	responseBody, err := io.ReadAll(res.Body)
@@ -90,7 +98,7 @@ func (s *PaymentService) request(ctx context.Context, uriPath string, payload an
 		return nil, err
 	}
 	if res.StatusCode >= 400 {
-		return nil, &iyzicoHTTPError{statusCode: res.StatusCode, body: string(responseBody)}
+		return nil, &IyzicoHTTPError{statusCode: res.StatusCode, body: string(responseBody)}
 	}
 	return responseBody, nil
 }
@@ -151,7 +159,7 @@ func splitName(name string) (string, string) {
 
 func (s *PaymentService) StartCheckout(ctx context.Context, userID, listingID string, quantity int, acceptedTerms bool, buyerIP string) (*domain.CheckoutInitResult, error) {
 	if s.apiKey == "" || s.secretKey == "" {
-		return nil, errors.New("IYZICO_API_KEY ve IYZICO_SECRET_KEY ortam değişkenleri tanımlanmalı")
+		return nil, fmt.Errorf("%w: IYZICO_API_KEY ve IYZICO_SECRET_KEY ortam değişkenleri tanımlanmalı", domain.ErrPaymentProvider)
 	}
 	order, err := s.repo.CreatePendingPayment(ctx, userID, listingID, quantity, acceptedTerms)
 	if err != nil {
@@ -196,7 +204,11 @@ func (s *PaymentService) StartCheckout(ctx context.Context, userID, listingID st
 	if result.Status != "success" || result.Token == "" {
 		raw, _ := json.Marshal(result)
 		_ = s.repo.FailPendingByConversation(ctx, order.ConversationID, string(raw))
-		return nil, fmt.Errorf("iyzico ödeme başlatılamadı: %s", result.ErrorMessage)
+		reason := strings.TrimSpace(result.ErrorMessage)
+		if reason == "" {
+			reason = "iyzico ödeme isteğini reddetti"
+		}
+		return nil, fmt.Errorf("%w: %s", domain.ErrPaymentRejected, reason)
 	}
 	if err := s.repo.SavePaymentToken(ctx, order.OrderID, result.Token, result.PaymentPageURL, result.CheckoutFormContent); err != nil {
 		_ = s.repo.FailPendingByConversation(ctx, order.ConversationID, err.Error())
@@ -246,7 +258,7 @@ func (s *PaymentService) CancelReservation(ctx context.Context, userID, reservat
 	}
 	responseBody, err := s.request(ctx, "/v2/payment/refund", payload)
 	if err != nil {
-		var providerErr *iyzicoHTTPError
+		var providerErr *IyzicoHTTPError
 		if errors.As(err, &providerErr) && providerErr.statusCode < http.StatusInternalServerError {
 			retryable := false
 			var failed refundResponse

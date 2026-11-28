@@ -125,8 +125,18 @@ func writeError(w http.ResponseWriter, err error) {
 		status, msg = http.StatusConflict, err.Error()
 	case errors.Is(err, domain.ErrRefundFailed), errors.Is(err, domain.ErrRefundNotRetryable):
 		status, msg = http.StatusBadGateway, err.Error()
+	case errors.Is(err, domain.ErrPaymentProvider):
+		status, msg = http.StatusBadGateway, err.Error()
+	case errors.Is(err, domain.ErrPaymentRejected):
+		status, msg = http.StatusBadGateway, err.Error()
 	default:
-		log.Printf("internal error: %v", err)
+		var providerErr *services.IyzicoHTTPError
+		if errors.As(err, &providerErr) {
+			status = http.StatusBadGateway
+			msg = "iyzico ödeme isteğini işleyemedi"
+		} else {
+			log.Printf("internal error: %v", err)
+		}
 	}
 	writeJSON(w, status, map[string]string{"error": msg})
 }
