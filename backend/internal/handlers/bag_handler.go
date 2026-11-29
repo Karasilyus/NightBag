@@ -110,6 +110,12 @@ func writeError(w http.ResponseWriter, err error) {
 		status, msg = http.StatusNotFound, err.Error()
 	case errors.Is(err, domain.ErrUserNotFound), errors.Is(err, domain.ErrInvalidCredentials):
 		status, msg = http.StatusUnauthorized, err.Error()
+	case errors.Is(err, domain.ErrUserBanned):
+		status, msg = http.StatusForbidden, err.Error()
+	case errors.Is(err, domain.ErrBusinessPending):
+		status, msg = http.StatusForbidden, err.Error()
+	case errors.Is(err, domain.ErrBusinessRejected):
+		status, msg = http.StatusForbidden, err.Error()
 	case errors.Is(err, domain.ErrBusinessNotFound):
 		status, msg = http.StatusNotFound, err.Error()
 	case errors.Is(err, domain.ErrEmailTaken):

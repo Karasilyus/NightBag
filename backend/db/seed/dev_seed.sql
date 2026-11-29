@@ -6,6 +6,10 @@ INSERT INTO users (id, full_name, email, role)
 VALUES ('22222222-2222-2222-2222-222222222222', 'Elif Yılmaz', 'elif@modafirini.com', 'business_owner')
 ON CONFLICT (email) DO NOTHING;
 
+INSERT INTO users (id, full_name, email, role)
+VALUES ('44444444-4444-4444-4444-444444444444', 'NightBag Admin', 'admin@nightbag.com', 'admin')
+ON CONFLICT (email) DO NOTHING;
+
 INSERT INTO businesses (id, owner_id, name, category, description, address, district, city, geom, is_active)
 VALUES (
     '33333333-3333-3333-3333-333333333333',

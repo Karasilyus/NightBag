@@ -26,6 +26,7 @@ export type RootStackParamList = {
   BusinessFlow: undefined;
   EditProfile: { userId: string; fullName: string; email: string };
   BusinessProfile: { businessId?: string; businessName?: string };
+  AdminFlow: undefined;
   BagDetails: BagDetailRouteParams | undefined;
   ReservationReview: undefined;
   ReservationConfirmed: undefined;
@@ -64,6 +65,7 @@ import PasswordResetScreen from '../screens/PasswordResetScreen';
 import LocationPickerScreen from '../screens/LocationPickerScreen';
 import EditProfileScreen from '../screens/EditProfileScreen';
 import BusinessProfileScreen from '../screens/BusinessProfileScreen';
+import AdminPanelScreen from '../screens/AdminPanelScreen';
 
 function MainTabNavigator() {
   return (
@@ -156,6 +158,7 @@ export default function AppNavigator() {
         <Stack.Screen name="LocationPicker" component={LocationPickerScreen} />
         <Stack.Screen name="MainFlow" component={MainTabNavigator} />
         <Stack.Screen name="BusinessFlow" component={BusinessTabNavigator} />
+        <Stack.Screen name="AdminFlow" component={AdminPanelScreen} />
         <Stack.Screen name="EditProfile" component={EditProfileScreen} />
         <Stack.Screen name="BusinessProfile" component={BusinessProfileScreen} />
         <Stack.Screen name="BagDetails" component={BagDetailScreen} />

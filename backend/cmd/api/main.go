@@ -153,6 +153,7 @@ func main() {
 	}()
 
 	repo := repository.NewBagRepository(pool)
+	adminRepo := repository.NewAdminRepository(pool)
 	paymentRepo := repository.NewPaymentRepository(pool)
 	svc := services.NewBagService(repo)
 	authSvc := services.NewAuthService(repo, authSecret)
@@ -160,6 +161,7 @@ func main() {
 	notificationDispatcher := services.NewNotificationDispatcher(pool, getenv("EXPO_ACCESS_TOKEN", ""))
 	bagHandler := handlers.NewBagHandler(svc, authSvc, paymentService, notificationDispatcher)
 	paymentHandler := handlers.NewPaymentHandler(paymentService, authSvc)
+	adminHandler := handlers.NewAdminHandler(adminRepo, authSvc)
 	go notificationDispatcher.Run(ctx)
 
 	if !isProd {
@@ -181,6 +183,7 @@ func main() {
 	})
 	bagHandler.Register(mux)
 	paymentHandler.Register(mux)
+	adminHandler.Register(mux)
 
 	srv := &http.Server{
 		Addr:              ":" + port,

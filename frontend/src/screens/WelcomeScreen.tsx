@@ -26,7 +26,13 @@ const WelcomeScreen = ({ navigation }: any) => {
         const user = await authService.restoreSession();
         if (cancelled) return;
         if (user) {
-          navigation.replace(user.role === 'business_owner' ? 'BusinessFlow' : 'MainFlow');
+          navigation.replace(
+            user.role === 'admin'
+              ? 'AdminFlow'
+              : user.role === 'business_owner'
+                ? 'BusinessFlow'
+                : 'MainFlow'
+          );
           return;
         }
       } catch (error) {

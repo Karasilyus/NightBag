@@ -43,9 +43,9 @@ func (r *BagRepository) CreateAccount(ctx context.Context, in domain.RegisterInp
 		b := in.Business
 		var bid string
 		err = tx.QueryRow(ctx, `
-			INSERT INTO businesses (owner_id, name, category, address, district, geom)
+			INSERT INTO businesses (owner_id, name, category, address, district, geom, approval_status, is_active)
 			VALUES ($1, $2, $3::text::bag_category, $4, NULLIF($5, ''),
-			        ST_SetSRID(ST_MakePoint($6::float8, $7::float8), 4326))
+			        ST_SetSRID(ST_MakePoint($6::float8, $7::float8), 4326), 'pending', FALSE)
 			RETURNING id::text`,
 			u.ID, b.Name, string(b.Category), b.Address, b.District, b.Lon, b.Lat,
 		).Scan(&bid)
@@ -66,12 +66,13 @@ func (r *BagRepository) GetCredentials(ctx context.Context, email string) (*doma
 	var hash string
 	err := r.pool.QueryRow(ctx, `
 		SELECT u.id::text, u.full_name, u.email, u.role::text, COALESCE(u.phone, ''),
-		       COALESCE(u.password_hash, ''), u.token_version,
-		       (SELECT b.id::text FROM businesses b
-		         WHERE b.owner_id = u.id AND b.is_active
-		         ORDER BY b.created_at LIMIT 1)
+		       COALESCE(u.password_hash, ''), u.token_version, u.is_banned,
+		       u.password_change_required,
+		       (SELECT b.id::text FROM businesses b WHERE b.owner_id=u.id ORDER BY b.created_at LIMIT 1),
+		       COALESCE((SELECT b.approval_status FROM businesses b WHERE b.owner_id=u.id ORDER BY b.created_at LIMIT 1), '')
 		FROM users u WHERE lower(u.email) = lower($1)`, email,
-	).Scan(&u.ID, &u.FullName, &u.Email, &u.Role, &u.Phone, &hash, &u.TokenVersion, &u.BusinessID)
+	).Scan(&u.ID, &u.FullName, &u.Email, &u.Role, &u.Phone, &hash, &u.TokenVersion,
+		&u.IsBanned, &u.PasswordChangeRequired, &u.BusinessID, &u.BusinessApprovalStatus)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, "", domain.ErrUserNotFound
 	}
@@ -140,7 +141,8 @@ func (r *BagRepository) GetPasswordHash(ctx context.Context, userID string) (str
 
 func (r *BagRepository) ChangePassword(ctx context.Context, userID, passwordHash string) error {
 	tag, err := r.pool.Exec(ctx, `
-		UPDATE users SET password_hash = $2, token_version = token_version + 1 WHERE id = $1`,
+		UPDATE users SET password_hash = $2, token_version = token_version + 1,
+		       password_change_required = FALSE WHERE id = $1`,
 		userID, passwordHash)
 	if err != nil {
 		return err
@@ -172,11 +174,12 @@ func (r *BagRepository) GetAuthUser(ctx context.Context, id string) (*domain.Aut
 	var u domain.AuthUser
 	err := r.pool.QueryRow(ctx, `
 		SELECT u.id::text, u.full_name, u.email, u.role::text, COALESCE(u.phone, ''), u.token_version,
-		       (SELECT b.id::text FROM businesses b
-		         WHERE b.owner_id = u.id AND b.is_active
-		         ORDER BY b.created_at LIMIT 1)
+		       u.is_banned,u.password_change_required,
+		       (SELECT b.id::text FROM businesses b WHERE b.owner_id=u.id ORDER BY b.created_at LIMIT 1),
+		       COALESCE((SELECT b.approval_status FROM businesses b WHERE b.owner_id=u.id ORDER BY b.created_at LIMIT 1), '')
 		FROM users u WHERE u.id = $1`, id,
-	).Scan(&u.ID, &u.FullName, &u.Email, &u.Role, &u.Phone, &u.TokenVersion, &u.BusinessID)
+	).Scan(&u.ID, &u.FullName, &u.Email, &u.Role, &u.Phone, &u.TokenVersion,
+		&u.IsBanned,&u.PasswordChangeRequired,&u.BusinessID,&u.BusinessApprovalStatus)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, domain.ErrUserNotFound
 	}

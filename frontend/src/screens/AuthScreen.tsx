@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, SafeAreaView, TouchableOpacity, TextInput, KeyboardAvoidingView, Platform, ScrollView, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, SafeAreaView, TouchableOpacity, TextInput, KeyboardAvoidingView, Platform, ScrollView, ActivityIndicator, Alert } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import theme from '../constants/theme';
 import { authService } from '../services/auth.service';
@@ -144,7 +144,17 @@ const AuthScreen = ({ navigation }: any) => {
       }
 
       const role = result.data.user.role;
-      navigation.replace(role === 'business_owner' ? 'BusinessFlow' : 'MainFlow');
+      if (!isLogin && role === 'business_owner') {
+        Alert.alert(
+          'Başvurunuz alındı',
+          'İşletmeniz NightBag ekibi tarafından inceleniyor. Onaylandıktan sonra işletme panelinizi kullanabilirsiniz.',
+          [{ text: 'Tamam', onPress: () => navigation.replace('Welcome') }]
+        );
+      } else if (role === 'admin') {
+        navigation.replace('AdminFlow');
+      } else {
+        navigation.replace(role === 'business_owner' ? 'BusinessFlow' : 'MainFlow');
+      }
     } catch (error: any) {
       if (isLogin) {
         setErrorMsg('Giriş başarısız. E-posta veya şifrenizi kontrol edin.');

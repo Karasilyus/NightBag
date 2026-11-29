@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, SafeAreaView, ScrollView, TouchableOpacity, Image, Modal, Pressable, Switch, Linking, Platform } from 'react-native';
+import { View, Text, StyleSheet, SafeAreaView, ScrollView, TouchableOpacity, Image, Modal, Pressable, Switch, Linking, Platform, TextInput } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import theme from '../constants/theme';
 import { authService } from '../services/auth.service';
@@ -10,6 +10,7 @@ import { reservationService } from '../services/reservation.service';
 import { notificationsService } from '../services/notifications.service';
 import { NotificationPermissionResult } from '../services/notifications.types';
 import LegalDraftNotice from '../components/LegalDraftNotice';
+import { adminService } from '../services/admin.service';
 
 const PERSONALIZATION_CATEGORIES = ['Fırın', 'Kafe', 'Tatlı', 'Yemek'];
 
@@ -32,6 +33,10 @@ const ProfileScreen = ({ navigation }: any) => {
   });
   const [activeModal, setActiveModal] = useState<'location' | 'personalization' | 'privacy' | 'help' | null>(null);
   const [supportError, setSupportError] = useState('');
+  const [complaintSubject, setComplaintSubject] = useState('');
+  const [complaintMessage, setComplaintMessage] = useState('');
+  const [complaintSuccess, setComplaintSuccess] = useState('');
+  const [passwordChangeRequired, setPasswordChangeRequired] = useState(false);
   const [settingsError, setSettingsError] = useState('');
   const [arePreferencesLoaded, setArePreferencesLoaded] = useState(false);
   const [isUpdatingNotifications, setIsUpdatingNotifications] = useState(false);
@@ -48,8 +53,9 @@ const ProfileScreen = ({ navigation }: any) => {
         preferencesService.getPreferences(),
         authService.getCurrentUserStats(),
         favoritesService.getFavoriteBusinesses(),
+        adminService.getNotifications(),
       ]);
-      const [currentUserResult, preferencesResult, statsResult, favoritesResult] = results;
+      const [currentUserResult, preferencesResult, statsResult, favoritesResult, notificationsResult] = results;
       const failures = results.filter((result) => result.status === 'rejected').length;
       let profileDetails: { fullName: string; phone: string } | null = null;
       let profileDetailsError = false;
@@ -59,6 +65,13 @@ const ProfileScreen = ({ navigation }: any) => {
         setArePreferencesLoaded(true);
       }
       if (currentUserResult.status === 'fulfilled' && currentUserResult.value) {
+        setPasswordChangeRequired(Boolean((currentUserResult.value as any).password_change_required));
+        if (notificationsResult.status === 'fulfilled') {
+          const list = (notificationsResult.value.data as any).notifications as any[];
+          if (list?.some((item) => item.type === 'password_change')) {
+            setPasswordChangeRequired(true);
+          }
+        }
         if (
           preferencesResult.status === 'fulfilled'
           && preferencesResult.value.notificationsEnabled
@@ -215,6 +228,23 @@ const ProfileScreen = ({ navigation }: any) => {
     }
   };
 
+  const submitComplaint = async () => {
+    setSupportError('');
+    setComplaintSuccess('');
+    if (!complaintSubject.trim() || !complaintMessage.trim()) {
+      setSupportError('Konu ve şikayet açıklaması zorunlu.');
+      return;
+    }
+    try {
+      await adminService.createComplaint(complaintSubject.trim(), complaintMessage.trim());
+      setComplaintSubject('');
+      setComplaintMessage('');
+      setComplaintSuccess('Şikayetiniz alındı. İlgili ekip en kısa sürede inceleyecek.');
+    } catch (error) {
+      setSupportError('Şikayet gönderilemedi. Lütfen tekrar deneyin.');
+    }
+  };
+
   const removeFavoriteBusiness = async (businessId: string) => {
     try {
       await favoritesService.setFavorite(businessId, true);
@@ -286,6 +316,18 @@ const ProfileScreen = ({ navigation }: any) => {
       </View>
 
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+        {passwordChangeRequired && (
+          <TouchableOpacity style={styles.passwordWarning} onPress={() => navigation.navigate('PasswordReset', { initialEmail: user.email })}>
+            <View style={styles.passwordWarningIcon}>
+              <Ionicons name="key-outline" size={20} color={theme.COLORS.error} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.passwordWarningTitle}>Zorunlu şifre değişikliği</Text>
+              <Text style={styles.passwordWarningText}>Güvenliğiniz için şifrenizi şimdi güncelleyin.</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={theme.COLORS.textSecondary} />
+          </TouchableOpacity>
+        )}
         {/* Kullanıcı Kartı */}
         <View style={styles.userRow}>
           <View style={styles.avatar}>
@@ -567,10 +609,30 @@ const ProfileScreen = ({ navigation }: any) => {
             {activeModal === 'help' && (
               <>
                 <Text style={styles.modalTitle}>Yardım ve destek</Text>
-                <Text style={styles.modalDescription}>Destek talebinizi e-posta uygulamanızdan iletebilirsiniz.</Text>
+                <Text style={styles.modalDescription}>Konu ve şikayetinizi ekibimize bildirin.</Text>
+                <TextInput
+                  style={styles.supportInput}
+                  value={complaintSubject}
+                  onChangeText={setComplaintSubject}
+                  placeholder="Konu"
+                  placeholderTextColor={theme.COLORS.textSecondary}
+                />
+                <TextInput
+                  style={[styles.supportInput, styles.supportTextarea]}
+                  value={complaintMessage}
+                  onChangeText={setComplaintMessage}
+                  placeholder="Şikayet açıklaması"
+                  placeholderTextColor={theme.COLORS.textSecondary}
+                  multiline
+                  textAlignVertical="top"
+                />
                 {supportError ? <Text style={styles.supportError}>{supportError}</Text> : null}
-                <TouchableOpacity style={styles.modalPrimaryButton} onPress={openSupportEmail}>
-                  <Text style={styles.modalPrimaryText}>E-posta oluştur</Text>
+                {complaintSuccess ? <Text style={styles.supportSuccess}>{complaintSuccess}</Text> : null}
+                <TouchableOpacity style={styles.modalPrimaryButton} onPress={submitComplaint}>
+                  <Text style={styles.modalPrimaryText}>Şikayet gönder</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.supportEmailButton} onPress={openSupportEmail}>
+                  <Text style={styles.supportEmailText}>E-posta ile destek</Text>
                 </TouchableOpacity>
               </>
             )}
@@ -587,6 +649,10 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', justifyContent: 'space-between', padding: theme.SIZES.l, paddingTop: theme.SIZES.xl },
   headerTitle: { ...theme.FONTS.h2, color: theme.COLORS.text },
   scrollContent: { paddingHorizontal: theme.SIZES.l, paddingBottom: 100 },
+  passwordWarning: { flexDirection: 'row', alignItems: 'center', gap: theme.SIZES.s, backgroundColor: '#FFF4F1', borderWidth: 1, borderColor: '#F1C8C1', borderRadius: theme.SIZES.radius, padding: theme.SIZES.m, marginBottom: theme.SIZES.m },
+  passwordWarningIcon: { width: 38, height: 38, borderRadius: 19, backgroundColor: '#FDEAE7', alignItems: 'center', justifyContent: 'center' },
+  passwordWarningTitle: { ...theme.FONTS.body2, color: theme.COLORS.text, fontWeight: '700' },
+  passwordWarningText: { ...theme.FONTS.caption, color: theme.COLORS.textSecondary, marginTop: 2 },
   userRow: { flexDirection: 'row', alignItems: 'center', marginBottom: theme.SIZES.xl },
   avatar: { width: 64, height: 64, borderRadius: 32, backgroundColor: theme.COLORS.primary, justifyContent: 'center', alignItems: 'center' },
   avatarText: { ...theme.FONTS.h2, color: theme.COLORS.card },
@@ -631,6 +697,11 @@ const styles = StyleSheet.create({
   radiusOptionText: { ...theme.FONTS.body2, color: theme.COLORS.text },
   radiusOptionTextSelected: { color: theme.COLORS.primary, fontWeight: '600' },
   supportError: { ...theme.FONTS.caption, color: theme.COLORS.error, marginBottom: theme.SIZES.s },
+  supportSuccess: { ...theme.FONTS.caption, color: theme.COLORS.success, marginBottom: theme.SIZES.s },
+  supportInput: { minHeight: 46, borderWidth: 1, borderColor: theme.COLORS.border, borderRadius: theme.SIZES.radius, paddingHorizontal: theme.SIZES.m, marginBottom: theme.SIZES.s, color: theme.COLORS.text },
+  supportTextarea: { minHeight: 110, paddingVertical: theme.SIZES.m },
+  supportEmailButton: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  supportEmailText: { ...theme.FONTS.caption, color: theme.COLORS.primary, fontWeight: '600' },
   settingsError: { ...theme.FONTS.caption, color: theme.COLORS.error, marginBottom: theme.SIZES.s },
   favCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: theme.COLORS.card, padding: theme.SIZES.m, borderRadius: theme.SIZES.radius, marginBottom: theme.SIZES.m, borderWidth: 1, borderColor: theme.COLORS.border, gap: theme.SIZES.s },
   favImage: { width: 48, height: 48, borderRadius: 24 },

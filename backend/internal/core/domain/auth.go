@@ -5,6 +5,7 @@ import "context"
 const (
 	RoleCustomer      = "customer"
 	RoleBusinessOwner = "business_owner"
+	RoleAdmin         = "admin"
 )
 
 type BusinessInput struct {
@@ -26,8 +27,11 @@ type RegisterInput struct {
 
 type AuthUser struct {
 	User
-	BusinessID   *string `json:"business_id,omitempty"`
-	TokenVersion int     `json:"-"`
+	BusinessID             *string `json:"business_id,omitempty"`
+	TokenVersion           int     `json:"-"`
+	IsBanned               bool    `json:"is_banned"`
+	PasswordChangeRequired bool    `json:"password_change_required"`
+	BusinessApprovalStatus string  `json:"business_approval_status,omitempty"`
 }
 
 type AuthResult struct {

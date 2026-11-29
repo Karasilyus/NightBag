@@ -1,0 +1,162 @@
+package handlers
+
+import (
+	"net/http"
+
+	"nightbag/internal/core/domain"
+	"nightbag/internal/core/services"
+	"nightbag/internal/repository"
+)
+
+type AdminHandler struct {
+	repo    *repository.AdminRepository
+	authSvc *services.AuthService
+}
+
+func NewAdminHandler(repo *repository.AdminRepository, authSvc *services.AuthService) *AdminHandler {
+	return &AdminHandler{repo: repo, authSvc: authSvc}
+}
+
+func (h *AdminHandler) Register(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/admin/dashboard", h.auth(h.dashboard))
+	mux.HandleFunc("GET /api/v1/admin/businesses", h.auth(h.businesses))
+	mux.HandleFunc("PATCH /api/v1/admin/businesses/{id}/approval", h.auth(h.approveBusiness))
+	mux.HandleFunc("PUT /api/v1/admin/businesses/{id}", h.auth(h.updateBusiness))
+	mux.HandleFunc("GET /api/v1/admin/users", h.auth(h.users))
+	mux.HandleFunc("PATCH /api/v1/admin/users/{id}/ban", h.auth(h.banUser))
+	mux.HandleFunc("POST /api/v1/admin/users/{id}/password-change", h.auth(h.requirePasswordChange))
+	mux.HandleFunc("GET /api/v1/admin/complaints", h.auth(h.complaints))
+	mux.HandleFunc("PATCH /api/v1/admin/complaints/{id}", h.auth(h.updateComplaint))
+	mux.HandleFunc("POST /api/v1/complaints", h.userAuth(h.createComplaint))
+	mux.HandleFunc("GET /api/v1/users/me/notifications", h.userAuth(h.notifications))
+}
+
+func (h *AdminHandler) userAuth(next func(http.ResponseWriter, *http.Request, string)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		userID, ok, err := h.authSvc.UserID(r.Context(), r)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		if !ok {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "giriş yapmanız gerekiyor"})
+			return
+		}
+		next(w, r, userID)
+	}
+}
+
+func (h *AdminHandler) auth(next func(http.ResponseWriter, *http.Request, string)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		userID, ok, err := h.authSvc.UserID(r.Context(), r)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		if !ok {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "giriş yapmanız gerekiyor"})
+			return
+		}
+		user, err := h.authSvc.GetAuthUser(r.Context(), userID)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		if user.Role != domain.RoleAdmin {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "bu işlem için admin yetkisi gerekir"})
+			return
+		}
+		next(w, r, userID)
+	}
+}
+
+func (h *AdminHandler) dashboard(w http.ResponseWriter, r *http.Request, _ string) {
+	data, err := h.repo.Dashboard(r.Context())
+	if err != nil { writeError(w, err); return }
+	writeJSON(w, http.StatusOK, data)
+}
+
+func (h *AdminHandler) businesses(w http.ResponseWriter, r *http.Request, _ string) {
+	data, err := h.repo.Businesses(r.Context())
+	if err != nil { writeError(w, err); return }
+	writeJSON(w, http.StatusOK, data)
+}
+
+func (h *AdminHandler) approveBusiness(w http.ResponseWriter, r *http.Request, _ string) {
+	id, ok := pathUUID(w, r, "id")
+	if !ok { return }
+	var req struct { Status string `json:"status"`; Reason string `json:"reason"` }
+	if !decode(w,r,&req) { return }
+	if err := h.repo.SetBusinessApproval(r.Context(),id,req.Status,req.Reason); err != nil {
+		writeError(w,err); return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *AdminHandler) updateBusiness(w http.ResponseWriter, r *http.Request, _ string) {
+	id, ok := pathUUID(w,r,"id")
+	if !ok { return }
+	var b domain.Business
+	if !decode(w,r,&b) { return }
+	b.ID=id
+	data,err:=h.repo.UpdateBusiness(r.Context(),id,b)
+	if err!=nil{writeError(w,err);return}
+	writeJSON(w,http.StatusOK,data)
+}
+
+func (h *AdminHandler) users(w http.ResponseWriter,r *http.Request,_ string){
+	data,err:=h.repo.Users(r.Context())
+	if err!=nil{writeError(w,err);return}
+	writeJSON(w,http.StatusOK,data)
+}
+
+func (h *AdminHandler) banUser(w http.ResponseWriter,r *http.Request,_ string){
+	id,ok:=pathUUID(w,r,"id"); if !ok{return}
+	var req struct{ Banned *bool `json:"banned"` }
+	if !decode(w,r,&req)||req.Banned==nil{
+		if req.Banned==nil{writeJSON(w,http.StatusBadRequest,map[string]string{"error":"banned alanı zorunlu"})}
+		return
+	}
+	if err:=h.repo.SetUserBan(r.Context(),id,*req.Banned);err!=nil{writeError(w,err);return}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *AdminHandler) requirePasswordChange(w http.ResponseWriter,r *http.Request,_ string){
+	id,ok:=pathUUID(w,r,"id"); if !ok{return}
+	var req struct{ Message string `json:"message"` }
+	if !decode(w,r,&req){return}
+	title:="Zorunlu şifre değişikliği"
+	message:=req.Message
+	if message==""{message="Güvenliğiniz için lütfen şifrenizi şimdi değiştirin."}
+	if err:=h.repo.RequirePasswordChange(r.Context(),id,title,message);err!=nil{writeError(w,err);return}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *AdminHandler) complaints(w http.ResponseWriter,r *http.Request,_ string){
+	data,err:=h.repo.Complaints(r.Context())
+	if err!=nil{writeError(w,err);return}
+	writeJSON(w,http.StatusOK,data)
+}
+
+func (h *AdminHandler) updateComplaint(w http.ResponseWriter,r *http.Request,_ string){
+	id,ok:=pathUUID(w,r,"id"); if !ok{return}
+	var req struct{Status string `json:"status"`;Note string `json:"note"`}
+	if !decode(w,r,&req){return}
+	if err:=h.repo.UpdateComplaint(r.Context(),id,req.Status,req.Note);err!=nil{writeError(w,err);return}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *AdminHandler) createComplaint(w http.ResponseWriter,r *http.Request,userID string){
+	var req struct{Subject string `json:"subject"`;Message string `json:"message"`;BusinessID string `json:"business_id"`}
+	if !decode(w,r,&req){return}
+	if req.Subject==""||req.Message==""{writeJSON(w,http.StatusBadRequest,map[string]string{"error":"konu ve mesaj zorunlu"});return}
+	data,err:=h.repo.CreateComplaint(r.Context(),userID,req.Subject,req.Message,req.BusinessID)
+	if err!=nil{writeError(w,err);return}
+	writeJSON(w,http.StatusCreated,data)
+}
+
+func (h *AdminHandler) notifications(w http.ResponseWriter,r *http.Request,userID string){
+	data,err:=h.repo.Notifications(r.Context(),userID)
+	if err!=nil{writeError(w,err);return}
+	writeJSON(w,http.StatusOK,map[string]any{"notifications":data})
+}

@@ -1,0 +1,21 @@
+import { apiClient } from './api';
+
+export const adminService = {
+  getDashboard: () => apiClient.get('/admin/dashboard'),
+  getBusinesses: () => apiClient.get('/admin/businesses'),
+  setBusinessApproval: (id: string, status: 'pending' | 'approved' | 'rejected', reason = '') =>
+    apiClient.patch(`/admin/businesses/${id}/approval`, { status, reason }),
+  updateBusiness: (id: string, business: Record<string, unknown>) =>
+    apiClient.put(`/admin/businesses/${id}`, business),
+  getUsers: () => apiClient.get('/admin/users'),
+  setUserBan: (id: string, banned: boolean) =>
+    apiClient.patch(`/admin/users/${id}/ban`, { banned }),
+  requirePasswordChange: (id: string, message?: string) =>
+    apiClient.post(`/admin/users/${id}/password-change`, { message }),
+  getComplaints: () => apiClient.get('/admin/complaints'),
+  updateComplaint: (id: string, status: string, note = '') =>
+    apiClient.patch(`/admin/complaints/${id}`, { status, note }),
+  createComplaint: (subject: string, message: string, businessId = '') =>
+    apiClient.post('/complaints', { subject, message, business_id: businessId }),
+  getNotifications: () => apiClient.get<{ notifications: Record<string, unknown>[] }>('/users/me/notifications'),
+};

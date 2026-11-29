@@ -22,4 +22,7 @@ var (
 	ErrRefundNotRetryable  = errors.New("iade şu anda tamamlanamadı; destek ekibiyle iletişime geçin")
 	ErrPaymentProvider     = errors.New("ödeme sağlayıcısına bağlanılamadı")
 	ErrPaymentRejected     = errors.New("ödeme sağlayıcısı isteği reddetti")
+	ErrUserBanned          = errors.New("hesabınız engellenmiş")
+	ErrBusinessPending     = errors.New("işletmeniz onay bekliyor")
+	ErrBusinessRejected    = errors.New("işletme kaydınız reddedildi")
 )
