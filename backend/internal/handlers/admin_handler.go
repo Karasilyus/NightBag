@@ -22,6 +22,7 @@ func (h *AdminHandler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/admin/businesses", h.auth(h.businesses))
 	mux.HandleFunc("PATCH /api/v1/admin/businesses/{id}/approval", h.auth(h.approveBusiness))
 	mux.HandleFunc("PUT /api/v1/admin/businesses/{id}", h.auth(h.updateBusiness))
+	mux.HandleFunc("GET /api/v1/admin/businesses/{id}/stats", h.auth(h.businessStats))
 	mux.HandleFunc("GET /api/v1/admin/users", h.auth(h.users))
 	mux.HandleFunc("PATCH /api/v1/admin/users/{id}/ban", h.auth(h.banUser))
 	mux.HandleFunc("POST /api/v1/admin/users/{id}/password-change", h.auth(h.requirePasswordChange))
@@ -99,9 +100,20 @@ func (h *AdminHandler) updateBusiness(w http.ResponseWriter, r *http.Request, _ 
 	var b domain.Business
 	if !decode(w,r,&b) { return }
 	b.ID=id
+	if b.Name==""||b.Address==""{writeJSON(w,http.StatusBadRequest,map[string]string{"error":"firma adı ve adres zorunlu"});return}
+	if b.Category!="firin"&&b.Category!="kafe"&&b.Category!="yemek"{writeJSON(w,http.StatusBadRequest,map[string]string{"error":"geçersiz kategori"});return}
+	if b.Lat < -90 || b.Lat > 90 || b.Lon < -180 || b.Lon > 180 {writeJSON(w,http.StatusBadRequest,map[string]string{"error":"geçersiz konum"});return}
 	data,err:=h.repo.UpdateBusiness(r.Context(),id,b)
 	if err!=nil{writeError(w,err);return}
 	writeJSON(w,http.StatusOK,data)
+}
+
+func (h *AdminHandler) businessStats(w http.ResponseWriter, r *http.Request, _ string) {
+	id, ok := pathUUID(w,r,"id")
+	if !ok { return }
+	data, err := h.repo.BusinessStats(r.Context(), id)
+	if err != nil { writeError(w, err); return }
+	writeJSON(w, http.StatusOK, data)
 }
 
 func (h *AdminHandler) users(w http.ResponseWriter,r *http.Request,_ string){
@@ -147,10 +159,13 @@ func (h *AdminHandler) updateComplaint(w http.ResponseWriter,r *http.Request,_ s
 }
 
 func (h *AdminHandler) createComplaint(w http.ResponseWriter,r *http.Request,userID string){
-	var req struct{Subject string `json:"subject"`;Message string `json:"message"`;BusinessID string `json:"business_id"`}
+	var req struct{Subject string `json:"subject"`;Message string `json:"message"`;BusinessID string `json:"business_id"`;ListingID string `json:"listing_id"`}
 	if !decode(w,r,&req){return}
 	if req.Subject==""||req.Message==""{writeJSON(w,http.StatusBadRequest,map[string]string{"error":"konu ve mesaj zorunlu"});return}
-	data,err:=h.repo.CreateComplaint(r.Context(),userID,req.Subject,req.Message,req.BusinessID)
+	if (req.BusinessID!=""&&!domain.IsUUID(req.BusinessID))||(req.ListingID!=""&&!domain.IsUUID(req.ListingID)){
+		writeJSON(w,http.StatusBadRequest,map[string]string{"error":"geçersiz işletme veya çanta kimliği"});return
+	}
+	data,err:=h.repo.CreateComplaint(r.Context(),userID,req.Subject,req.Message,req.BusinessID,req.ListingID)
 	if err!=nil{writeError(w,err);return}
 	writeJSON(w,http.StatusCreated,data)
 }

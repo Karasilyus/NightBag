@@ -21,6 +21,12 @@ import { authService } from '../services/auth.service';
 
 type Tab = 'overview' | 'businesses' | 'users' | 'complaints';
 
+const CATEGORY_OPTIONS = [
+  { value: 'firin', label: 'Fırın' },
+  { value: 'kafe', label: 'Kafe' },
+  { value: 'yemek', label: 'Yemek' },
+];
+
 const AdminPanelScreen = ({ navigation }: any) => {
   const { width } = useWindowDimensions();
   const [tab, setTab] = useState<Tab>('overview');
@@ -33,7 +39,38 @@ const AdminPanelScreen = ({ navigation }: any) => {
   const [selectedBusiness, setSelectedBusiness] = useState<any>(null);
   const [editBusiness, setEditBusiness] = useState(false);
   const [businessDraft, setBusinessDraft] = useState<any>(null);
+  const [stats, setStats] = useState<any>(null);
+  const [statsLoading, setStatsLoading] = useState(false);
 
+  const openBusiness = async (item: any) => {
+    setSelectedBusiness(item);
+    setEditBusiness(false);
+    setBusinessDraft({
+      name: item.name,
+      category: item.category,
+      description: item.description ?? '',
+      address: item.address,
+      district: item.district ?? '',
+      lat: String(item.lat ?? ''),
+      lon: String(item.lon ?? ''),
+      phone: item.phone ?? '',
+    });
+    setStats(null);
+    setStatsLoading(true);
+    try {
+      const res = await adminService.getBusinessStats(item.id);
+      setStats(res.data);
+    } catch {
+      setStats(null);
+    } finally {
+      setStatsLoading(false);
+    }
+  };
+
+  const closeBusiness = () => {
+    setSelectedBusiness(null);
+    setEditBusiness(false);
+  };
   const load = async () => {
     setLoading(true);
     try {
@@ -98,8 +135,18 @@ const AdminPanelScreen = ({ navigation }: any) => {
 
   const saveBusiness = async () => {
     if (!selectedBusiness || !businessDraft) return;
+    const lat = Number(String(businessDraft.lat).replace(',', '.'));
+    const lon = Number(String(businessDraft.lon).replace(',', '.'));
+    if (!businessDraft.name.trim() || !businessDraft.address.trim()) {
+      Alert.alert('Eksik bilgi', 'Firma adı ve adres zorunlu.');
+      return;
+    }
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+      Alert.alert('Geçersiz konum', 'Enlem -90 ile 90, boylam -180 ile 180 arasında olmalı.');
+      return;
+    }
     try {
-      await adminService.updateBusiness(selectedBusiness.id, businessDraft);
+      await adminService.updateBusiness(selectedBusiness.id, { ...businessDraft, lat, lon });
       setEditBusiness(false);
       setSelectedBusiness(null);
       await load();
@@ -199,7 +246,7 @@ const AdminPanelScreen = ({ navigation }: any) => {
                     {businesses.filter((item) => item.approval_status === 'pending').length === 0 ? (
                       <Text style={styles.emptyText}>Bekleyen başvuru bulunmuyor.</Text>
                     ) : businesses.filter((item) => item.approval_status === 'pending').map((item) => (
-                      <TouchableOpacity key={item.id} style={styles.row} onPress={() => setSelectedBusiness(item)}>
+                      <TouchableOpacity key={item.id} style={styles.row}                       onPress={() => openBusiness(item)}>
                         <View style={styles.rowIcon}><Ionicons name="storefront-outline" size={20} color={theme.COLORS.primary} /></View>
                         <View style={{ flex: 1 }}>
                           <Text style={styles.rowTitle}>{item.name}</Text>
@@ -215,7 +262,7 @@ const AdminPanelScreen = ({ navigation }: any) => {
               {tab === 'businesses' && (
                 <View style={styles.sectionCard}>
                   {filteredBusinesses.map((item) => (
-                    <TouchableOpacity key={item.id} style={styles.row} onPress={() => { setSelectedBusiness(item); setBusinessDraft({ name:item.name,category:item.category,description:'',address:item.address,district:item.district,lat:item.lat,lon:item.lon,phone:item.phone }); }}>
+                    <TouchableOpacity key={item.id} style={styles.row} onPress={() => openBusiness(item)}>
                       <View style={styles.rowIcon}><Ionicons name="storefront-outline" size={20} color={theme.COLORS.primary} /></View>
                       <View style={{ flex: 1 }}>
                         <Text style={styles.rowTitle}>{item.name}</Text>
@@ -264,6 +311,11 @@ const AdminPanelScreen = ({ navigation }: any) => {
                       <View style={{ flex: 1 }}>
                         <Text style={styles.rowTitle}>{item.subject}</Text>
                         <Text style={styles.rowMeta}>{item.reporter_name} • {item.created_at}</Text>
+                        {(item.listing_title || item.business_name) && (
+                          <Text style={styles.complaintTarget}>
+                            {item.listing_title ? `Çanta: ${item.listing_title}` : 'İşletme'}{item.business_name ? ` • ${item.business_name}` : ''}
+                          </Text>
+                        )}
                         <Text style={styles.complaintMessage}>{item.message}</Text>
                         {item.status !== 'resolved' && item.status !== 'rejected' && (
                           <View style={styles.actionRow}>
@@ -285,19 +337,39 @@ const AdminPanelScreen = ({ navigation }: any) => {
         </View>
       </View>
 
-      <Modal visible={selectedBusiness !== null} transparent animationType="fade" onRequestClose={() => { setSelectedBusiness(null); setEditBusiness(false); }}>
-        <Pressable style={styles.modalBackdrop} onPress={() => { setSelectedBusiness(null); setEditBusiness(false); }}>
+      <Modal visible={selectedBusiness !== null} transparent animationType="fade" onRequestClose={closeBusiness}>
+        <Pressable style={styles.modalBackdrop} onPress={closeBusiness}>
           <Pressable style={styles.modalCard} onPress={(event) => event.stopPropagation()}>
             {selectedBusiness && (
-              <>
+              <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
                 <Text style={styles.modalTitle}>{selectedBusiness.name}</Text>
                 <Text style={styles.modalMeta}>{selectedBusiness.owner_name} • {selectedBusiness.owner_email}</Text>
                 {editBusiness ? (
                   <>
                     <TextInput style={styles.formInput} value={businessDraft?.name} onChangeText={(name) => setBusinessDraft((p:any) => ({...p,name}))} placeholder="Firma adı" />
+                    <Text style={styles.fieldLabel}>Kategori</Text>
+                    <View style={styles.chipRow}>
+                      {CATEGORY_OPTIONS.map((option) => (
+                        <TouchableOpacity
+                          key={option.value}
+                          style={[styles.chip, businessDraft?.category === option.value && styles.chipActive]}
+                          onPress={() => setBusinessDraft((p:any) => ({...p,category: option.value}))}
+                          accessibilityRole="button"
+                        >
+                          <Text style={[styles.chipText, businessDraft?.category === option.value && styles.chipTextActive]}>{option.label}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                    <TextInput style={[styles.formInput, styles.formTextArea]} multiline value={businessDraft?.description} onChangeText={(description) => setBusinessDraft((p:any) => ({...p,description}))} placeholder="Açıklama" />
                     <TextInput style={styles.formInput} value={businessDraft?.address} onChangeText={(address) => setBusinessDraft((p:any) => ({...p,address}))} placeholder="Adres" />
+                    <TextInput style={styles.formInput} value={businessDraft?.district} onChangeText={(district) => setBusinessDraft((p:any) => ({...p,district}))} placeholder="İlçe" />
+                    <View style={styles.coordRow}>
+                      <TextInput style={[styles.formInput, { flex: 1 }]} keyboardType="numbers-and-punctuation" value={businessDraft?.lat} onChangeText={(lat) => setBusinessDraft((p:any) => ({...p,lat}))} placeholder="Enlem" />
+                      <TextInput style={[styles.formInput, { flex: 1 }]} keyboardType="numbers-and-punctuation" value={businessDraft?.lon} onChangeText={(lon) => setBusinessDraft((p:any) => ({...p,lon}))} placeholder="Boylam" />
+                    </View>
                     <TextInput style={styles.formInput} value={businessDraft?.phone} onChangeText={(phone) => setBusinessDraft((p:any) => ({...p,phone}))} placeholder="Telefon" />
                     <TouchableOpacity style={styles.primaryModalButton} onPress={saveBusiness}><Text style={styles.primaryModalText}>Kaydet</Text></TouchableOpacity>
+                    <TouchableOpacity style={styles.editLink} onPress={() => setEditBusiness(false)}><Text style={styles.editLinkText}>Vazgeç</Text></TouchableOpacity>
                   </>
                 ) : (
                   <>
@@ -307,7 +379,46 @@ const AdminPanelScreen = ({ navigation }: any) => {
                       <View><Text style={styles.detailLabel}>Müşteri</Text><Text style={styles.detailValue}>{selectedBusiness.customers}</Text></View>
                       <View><Text style={styles.detailLabel}>Ort. fiyat</Text><Text style={styles.detailValue}>{Number(selectedBusiness.average_price).toLocaleString('tr-TR')} ₺</Text></View>
                     </View>
-                    <Text style={styles.detailAddress}>{selectedBusiness.address}</Text>
+                    <Text style={styles.detailAddress}>
+                      {CATEGORY_OPTIONS.find((option) => option.value === selectedBusiness.category)?.label ?? selectedBusiness.category}
+                      {' • '}{selectedBusiness.district ? `${selectedBusiness.district}, ` : ''}{selectedBusiness.address}
+                    </Text>
+
+                    <Text style={styles.chartTitle}>Çanta türleri</Text>
+                    {statsLoading ? <ActivityIndicator color={theme.COLORS.primary} /> : !stats || stats.bag_types.length === 0 ? (
+                      <Text style={styles.chartEmpty}>Henüz teslim edilen çanta yok.</Text>
+                    ) : stats.bag_types.map((item: any) => {
+                      const max = Math.max(...stats.bag_types.map((s: any) => s.bags_sold), 1);
+                      return (
+                        <View key={item.category} style={styles.barRow}>
+                          <Text style={styles.barLabel}>{CATEGORY_OPTIONS.find((option) => option.value === item.category)?.label ?? item.category}</Text>
+                          <View style={styles.barTrack}><View style={[styles.barFill, { width: `${Math.max((item.bags_sold / max) * 100, 4)}%` }]} /></View>
+                          <Text style={styles.barValue}>{item.bags_sold} • {Number(item.revenue).toLocaleString('tr-TR')} ₺</Text>
+                        </View>
+                      );
+                    })}
+
+                    <Text style={styles.chartTitle}>Aylık hesap (son 6 ay)</Text>
+                    {statsLoading ? null : !stats ? (
+                      <Text style={styles.chartEmpty}>İstatistikler yüklenemedi.</Text>
+                    ) : (
+                      <View style={styles.monthChart}>
+                        {stats.monthly.map((item: any) => {
+                          const max = Math.max(...stats.monthly.map((s: any) => s.revenue), 1);
+                          return (
+                            <View key={item.month} style={styles.monthCol}>
+                              <Text style={styles.monthValue}>{Number(item.revenue) > 0 ? Math.round(item.revenue).toLocaleString('tr-TR') : ''}</Text>
+                              <View style={styles.monthTrack}>
+                                <View style={[styles.monthBar, { height: `${Math.max((item.revenue / max) * 100, 3)}%` }]} />
+                              </View>
+                              <Text style={styles.monthLabel}>{item.month.slice(5)}/{item.month.slice(2, 4)}</Text>
+                              <Text style={styles.monthCount}>{item.bags_sold} çanta</Text>
+                            </View>
+                          );
+                        })}
+                      </View>
+                    )}
+
                     {selectedBusiness.approval_status === 'pending' && (
                       <View style={styles.modalActions}>
                         <TouchableOpacity style={styles.rejectButton} onPress={() => setApproval(selectedBusiness,'rejected')}><Text style={styles.rejectText}>Reddet</Text></TouchableOpacity>
@@ -320,7 +431,7 @@ const AdminPanelScreen = ({ navigation }: any) => {
                     </TouchableOpacity>
                   </>
                 )}
-              </>
+              </ScrollView>
             )}
           </Pressable>
         </Pressable>
@@ -377,7 +488,30 @@ const styles = StyleSheet.create({
   reviewButton: { borderWidth: 1, borderColor: theme.COLORS.border, borderRadius: 10, paddingHorizontal: 10, height: 36, justifyContent: 'center', marginTop: 10 },
   reviewText: { color: theme.COLORS.primary, fontWeight: '700', fontSize: 12 },
   modalBackdrop: { flex: 1, backgroundColor: 'rgba(24,38,29,0.38)', alignItems: 'center', justifyContent: 'center', padding: 16 },
-  modalCard: { width: '100%', maxWidth: 480, backgroundColor: '#FFFFFF', borderRadius: 18, padding: 20 },
+  modalCard: { width: '100%', maxWidth: 480, maxHeight: '90%', backgroundColor: '#FFFFFF', borderRadius: 18, padding: 20 },
+  complaintTarget: { marginTop: 4, fontSize: 12, fontWeight: '700', color: theme.COLORS.primary },
+  fieldLabel: { marginTop: 12, fontSize: 12, fontWeight: '700', color: theme.COLORS.textSecondary },
+  chipRow: { flexDirection: 'row', gap: 8, marginTop: 8 },
+  chip: { minHeight: 40, paddingHorizontal: 16, borderRadius: 20, borderWidth: 1, borderColor: theme.COLORS.border, alignItems: 'center', justifyContent: 'center' },
+  chipActive: { backgroundColor: theme.COLORS.primary, borderColor: theme.COLORS.primary },
+  chipText: { color: theme.COLORS.text, fontWeight: '700' },
+  chipTextActive: { color: '#FFFFFF' },
+  formTextArea: { height: 80, paddingTop: 12, textAlignVertical: 'top' },
+  coordRow: { flexDirection: 'row', gap: 10 },
+  chartTitle: { marginTop: 18, marginBottom: 8, fontSize: 13, fontWeight: '800', color: theme.COLORS.text },
+  chartEmpty: { color: theme.COLORS.textSecondary, fontSize: 12 },
+  barRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 },
+  barLabel: { width: 52, fontSize: 12, fontWeight: '700', color: theme.COLORS.text },
+  barTrack: { flex: 1, height: 10, borderRadius: 5, backgroundColor: '#EDF3EA', overflow: 'hidden' },
+  barFill: { height: '100%', borderRadius: 5, backgroundColor: theme.COLORS.primary },
+  barValue: { minWidth: 86, textAlign: 'right', fontSize: 11, color: theme.COLORS.textSecondary },
+  monthChart: { flexDirection: 'row', gap: 6, alignItems: 'flex-end' },
+  monthCol: { flex: 1, alignItems: 'center' },
+  monthValue: { fontSize: 9, color: theme.COLORS.textSecondary, height: 14 },
+  monthTrack: { width: '100%', height: 90, justifyContent: 'flex-end', borderRadius: 6, backgroundColor: '#F1F4EE', overflow: 'hidden' },
+  monthBar: { width: '100%', backgroundColor: theme.COLORS.primary, borderRadius: 6 },
+  monthLabel: { marginTop: 4, fontSize: 10, fontWeight: '700', color: theme.COLORS.text },
+  monthCount: { fontSize: 9, color: theme.COLORS.textSecondary },
   modalTitle: { fontSize: 20, fontWeight: '800', color: theme.COLORS.text },
   modalMeta: { marginTop: 5, color: theme.COLORS.textSecondary, fontSize: 12 },
   detailGrid: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 16, borderRadius: 12, backgroundColor: '#F5F7F3', padding: 10 },

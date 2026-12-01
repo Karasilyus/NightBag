@@ -186,6 +186,7 @@ type AdminBusiness struct {
 	ID             string  `json:"id"`
 	Name           string  `json:"name"`
 	Category       string  `json:"category"`
+	Description    string  `json:"description"`
 	Address        string  `json:"address"`
 	District       string  `json:"district"`
 	City           string  `json:"city"`
@@ -201,6 +202,23 @@ type AdminBusiness struct {
 	Revenue        float64 `json:"revenue"`
 	Customers      int     `json:"customers"`
 	AveragePrice   float64 `json:"average_price"`
+}
+
+type AdminBagTypeStat struct {
+	Category string  `json:"category"`
+	BagsSold int     `json:"bags_sold"`
+	Revenue  float64 `json:"revenue"`
+}
+
+type AdminMonthStat struct {
+	Month    string  `json:"month"`
+	BagsSold int     `json:"bags_sold"`
+	Revenue  float64 `json:"revenue"`
+}
+
+type AdminBusinessStats struct {
+	BagTypes []AdminBagTypeStat `json:"bag_types"`
+	Monthly  []AdminMonthStat   `json:"monthly"`
 }
 
 type AdminUser struct {
@@ -222,6 +240,8 @@ type Complaint struct {
 	Message    string `json:"message"`
 	BusinessID string `json:"business_id,omitempty"`
 	BusinessName string `json:"business_name,omitempty"`
+	ListingID  string `json:"listing_id,omitempty"`
+	ListingTitle string `json:"listing_title,omitempty"`
 	Status     string `json:"status"`
 	AdminNote  string `json:"admin_note"`
 	CreatedAt  string `json:"created_at"`

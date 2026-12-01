@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Image, TouchableOpacity, SafeAreaView, Alert, Linking } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Image, TouchableOpacity, SafeAreaView, Alert, Linking, Modal, Pressable, TextInput } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import theme from '../constants/theme';
 import { favoritesService } from '../services/favorites.service';
 import { bagService } from '../services/bag.service';
+import { adminService } from '../services/admin.service';
 
 const BagDetailScreen = ({ route, navigation }: any) => {
   const bag = route.params?.bag;
@@ -81,6 +82,44 @@ const BagDetailContent = ({ bag, navigation }: any) => {
     : 'Alerjen bilgisi paylaşılmamış. Alerjin varsa rezervasyondan önce işletmeye danış.';
   const [isSaved, setIsSaved] = useState(false);
   const [isUpdatingFavorite, setIsUpdatingFavorite] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportTarget, setReportTarget] = useState<'bag' | 'business'>('bag');
+  const [reportMessage, setReportMessage] = useState('');
+  const [reportError, setReportError] = useState('');
+  const [isReporting, setIsReporting] = useState(false);
+
+  const closeReport = () => {
+    setReportOpen(false);
+    setReportError('');
+  };
+
+  const submitReport = async () => {
+    const message = reportMessage.trim();
+    if (message.length < 10) {
+      setReportError('Lütfen şikayetinizi en az 10 karakterle açıklayın.');
+      return;
+    }
+    setIsReporting(true);
+    setReportError('');
+    try {
+      const subject = reportTarget === 'bag'
+        ? `Çanta şikayeti: ${bag?.bagType ?? ''}`.trim()
+        : `İşletme şikayeti: ${bag?.businessName ?? ''}`.trim();
+      await adminService.createComplaint(
+        subject,
+        message,
+        reportTarget === 'bag' ? { listingId: bag?.id } : { businessId: bag?.businessId },
+      );
+      setReportMessage('');
+      setReportOpen(false);
+      Alert.alert('Şikayetiniz alındı', 'Ekibimiz en kısa sürede inceleyecek.');
+    } catch (error) {
+      console.error('Şikayet gönderilemedi:', error);
+      setReportError('Şikayet gönderilemedi. Giriş yaptığınızdan emin olup tekrar deneyin.');
+    } finally {
+      setIsReporting(false);
+    }
+  };
 
   useEffect(() => {
     if (!bag?.businessId) return;
@@ -149,6 +188,45 @@ const BagDetailContent = ({ bag, navigation }: any) => {
           <Text style={styles.businessName}>{bag.businessName}</Text>
           <Text style={styles.title}>{bag.bagType}</Text>
           <Text style={styles.description}>{description}</Text>
+          <TouchableOpacity style={styles.reportLink} onPress={() => setReportOpen(true)} accessibilityRole="button" accessibilityLabel="Çanta veya işletmeyi şikayet et">
+            <Ionicons name="flag-outline" size={16} color={theme.COLORS.textSecondary} />
+            <Text style={styles.reportLinkText}>Çantayı veya işletmeyi şikayet et</Text>
+          </TouchableOpacity>
+          <Modal visible={reportOpen} transparent animationType="fade" onRequestClose={closeReport}>
+            <Pressable style={styles.reportBackdrop} onPress={closeReport}>
+              <Pressable style={styles.reportCard} onPress={(event) => event.stopPropagation()}>
+                <Text style={styles.reportTitle}>Şikayet et</Text>
+                <View style={styles.reportChips}>
+                  {([['bag', 'Çanta hakkında'], ['business', 'İşletme hakkında']] as const).map(([value, label]) => (
+                    <TouchableOpacity
+                      key={value}
+                      style={[styles.reportChip, reportTarget === value && styles.reportChipActive]}
+                      onPress={() => setReportTarget(value)}
+                      accessibilityRole="button"
+                    >
+                      <Text style={[styles.reportChipText, reportTarget === value && styles.reportChipTextActive]}>{label}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+                <Text style={styles.reportHint}>
+                  {reportTarget === 'bag' ? bag?.bagType : bag?.businessName}
+                </Text>
+                <TextInput
+                  style={styles.reportInput}
+                  value={reportMessage}
+                  onChangeText={setReportMessage}
+                  placeholder="Ne yaşadığınızı kısaca anlatın"
+                  placeholderTextColor={theme.COLORS.textSecondary}
+                  multiline
+                  maxLength={1000}
+                />
+                {!!reportError && <Text style={styles.reportError}>{reportError}</Text>}
+                <TouchableOpacity style={[styles.reportSubmit, isReporting && { opacity: 0.6 }]} onPress={submitReport} disabled={isReporting} accessibilityRole="button">
+                  <Text style={styles.reportSubmitText}>{isReporting ? 'Gönderiliyor...' : 'Şikayeti gönder'}</Text>
+                </TouchableOpacity>
+              </Pressable>
+            </Pressable>
+          </Modal>
 
           <View style={styles.infoRow}>
             <Ionicons name="sparkles" size={20} color={theme.COLORS.primary} />
@@ -231,6 +309,21 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: theme.COLORS.card,
   },
+  reportLink: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, marginBottom: theme.SIZES.s },
+  reportLinkText: { color: theme.COLORS.textSecondary, fontSize: 13, textDecorationLine: 'underline' },
+  reportBackdrop: { flex: 1, backgroundColor: 'rgba(24,38,29,0.4)', justifyContent: 'center', padding: 20 },
+  reportCard: { backgroundColor: '#FFFFFF', borderRadius: 18, padding: 20 },
+  reportTitle: { fontSize: 18, fontWeight: '800', color: theme.COLORS.text },
+  reportChips: { flexDirection: 'row', gap: 8, marginTop: 14 },
+  reportChip: { flex: 1, minHeight: 44, borderRadius: 12, borderWidth: 1, borderColor: theme.COLORS.border, alignItems: 'center', justifyContent: 'center' },
+  reportChipActive: { backgroundColor: theme.COLORS.primary, borderColor: theme.COLORS.primary },
+  reportChipText: { color: theme.COLORS.text, fontWeight: '700', fontSize: 13 },
+  reportChipTextActive: { color: '#FFFFFF' },
+  reportHint: { marginTop: 10, color: theme.COLORS.textSecondary, fontSize: 12 },
+  reportInput: { marginTop: 10, minHeight: 110, borderWidth: 1, borderColor: theme.COLORS.border, borderRadius: 12, padding: 12, color: theme.COLORS.text, textAlignVertical: 'top' },
+  reportError: { marginTop: 8, color: theme.COLORS.error, fontSize: 12 },
+  reportSubmit: { marginTop: 14, minHeight: 48, borderRadius: 12, backgroundColor: theme.COLORS.primary, alignItems: 'center', justifyContent: 'center' },
+  reportSubmitText: { color: '#FFFFFF', fontWeight: '800' },
   missingBagContainer: {
     justifyContent: 'center',
     alignItems: 'center',

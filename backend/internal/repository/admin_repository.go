@@ -36,7 +36,7 @@ func (r *AdminRepository) Dashboard(ctx context.Context) (*domain.AdminDashboard
 
 func (r *AdminRepository) Businesses(ctx context.Context) ([]domain.AdminBusiness, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT b.id::text, b.name, b.category::text, b.address,
+		SELECT b.id::text, b.name, b.category::text, COALESCE(b.description,''), b.address,
 		       COALESCE(b.district,''), b.city, COALESCE(b.phone,''),
 		       ST_Y(b.geom)::float8, ST_X(b.geom)::float8,
 		       u.full_name, u.email, b.approval_status,
@@ -49,7 +49,7 @@ func (r *AdminRepository) Businesses(ctx context.Context) ([]domain.AdminBusines
 		JOIN users u ON u.id = b.owner_id
 		LEFT JOIN bag_listings l ON l.business_id = b.id
 		LEFT JOIN reservations r ON r.listing_id = l.id
-		GROUP BY b.id, b.name, b.category, b.address, b.district, b.city, b.phone,
+		GROUP BY b.id, b.name, b.category, b.description, b.address, b.district, b.city, b.phone,
 		         u.full_name, u.email, b.approval_status, b.rejection_reason, b.is_active
 		ORDER BY b.created_at DESC`)
 	if err != nil {
@@ -59,7 +59,7 @@ func (r *AdminRepository) Businesses(ctx context.Context) ([]domain.AdminBusines
 	items := []domain.AdminBusiness{}
 	for rows.Next() {
 		var b domain.AdminBusiness
-		if err := rows.Scan(&b.ID, &b.Name, &b.Category, &b.Address, &b.District, &b.City,
+		if err := rows.Scan(&b.ID, &b.Name, &b.Category, &b.Description, &b.Address, &b.District, &b.City,
 			&b.Phone, &b.Lat, &b.Lon, &b.OwnerName, &b.OwnerEmail, &b.ApprovalStatus,
 			&b.RejectionReason, &b.IsActive, &b.BagsSold, &b.Revenue, &b.Customers, &b.AveragePrice); err != nil {
 			return nil, err
@@ -67,6 +67,61 @@ func (r *AdminRepository) Businesses(ctx context.Context) ([]domain.AdminBusines
 		items = append(items, b)
 	}
 	return items, rows.Err()
+}
+
+func (r *AdminRepository) BusinessStats(ctx context.Context, businessID string) (*domain.AdminBusinessStats, error) {
+	stats := &domain.AdminBusinessStats{BagTypes: []domain.AdminBagTypeStat{}, Monthly: []domain.AdminMonthStat{}}
+	rows, err := r.pool.Query(ctx, `
+		SELECT l.category::text,
+		       COALESCE(SUM(r.quantity), 0)::int,
+		       COALESCE(SUM(r.total_price), 0)::float8
+		FROM bag_listings l
+		JOIN reservations r ON r.listing_id = l.id AND r.status = 'picked_up'
+		WHERE l.business_id = $1
+		GROUP BY l.category
+		ORDER BY 3 DESC`, businessID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var s domain.AdminBagTypeStat
+		if err := rows.Scan(&s.Category, &s.BagsSold, &s.Revenue); err != nil {
+			return nil, err
+		}
+		stats.BagTypes = append(stats.BagTypes, s)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+
+	monthRows, err := r.pool.Query(ctx, `
+		SELECT to_char(m.month, 'YYYY-MM'),
+		       COALESCE(SUM(r.quantity), 0)::int,
+		       COALESCE(SUM(r.total_price), 0)::float8
+		FROM generate_series(date_trunc('month', now()) - interval '5 months',
+		                     date_trunc('month', now()), interval '1 month') AS m(month)
+		LEFT JOIN (
+			SELECT r.quantity, r.total_price, r.picked_up_at
+			FROM reservations r
+			JOIN bag_listings l ON l.id = r.listing_id
+			WHERE l.business_id = $1 AND r.status = 'picked_up'
+		) r ON date_trunc('month', r.picked_up_at) = m.month
+		GROUP BY m.month
+		ORDER BY m.month`, businessID)
+	if err != nil {
+		return nil, err
+	}
+	defer monthRows.Close()
+	for monthRows.Next() {
+		var s domain.AdminMonthStat
+		if err := monthRows.Scan(&s.Month, &s.BagsSold, &s.Revenue); err != nil {
+			return nil, err
+		}
+		stats.Monthly = append(stats.Monthly, s)
+	}
+	return stats, monthRows.Err()
 }
 
 func (r *AdminRepository) SetBusinessApproval(ctx context.Context, businessID, status, reason string) error {
@@ -158,25 +213,39 @@ func (r *AdminRepository) RequirePasswordChange(ctx context.Context, userID, tit
 	return tx.Commit(ctx)
 }
 
-func (r *AdminRepository) CreateComplaint(ctx context.Context, reporterID, subject, message, businessID string) (*domain.Complaint, error) {
+func (r *AdminRepository) CreateComplaint(ctx context.Context, reporterID, subject, message, businessID, listingID string) (*domain.Complaint, error) {
+	if listingID != "" {
+		var owner string
+		err := r.pool.QueryRow(ctx, `SELECT business_id::text FROM bag_listings WHERE id=$1`, listingID).Scan(&owner)
+		if err == pgx.ErrNoRows {
+			return nil, domain.ErrInvalidInput
+		}
+		if err != nil {
+			return nil, err
+		}
+		businessID = owner
+	}
 	var c domain.Complaint
 	err := r.pool.QueryRow(ctx, `
-		INSERT INTO complaints(reporter_id,subject,message,business_id)
-		VALUES($1,NULLIF($2,''),NULLIF($3,''),NULLIF($4,'')::uuid)
-		RETURNING id::text,reporter_id::text,subject,message,COALESCE(business_id::text,''),status,
+		INSERT INTO complaints(reporter_id,subject,message,business_id,listing_id)
+		VALUES($1,NULLIF($2,''),NULLIF($3,''),NULLIF($4,'')::uuid,NULLIF($5,'')::uuid)
+		RETURNING id::text,reporter_id::text,subject,message,COALESCE(business_id::text,''),
+		         COALESCE(listing_id::text,''),status,
 		         COALESCE(admin_note,''),to_char(created_at,'YYYY-MM-DD HH24:MI')`,
-		reporterID,subject,message,businessID,
-	).Scan(&c.ID,&c.ReporterID,&c.Subject,&c.Message,&c.BusinessID,&c.Status,&c.AdminNote,&c.CreatedAt)
+		reporterID,subject,message,businessID,listingID,
+	).Scan(&c.ID,&c.ReporterID,&c.Subject,&c.Message,&c.BusinessID,&c.ListingID,&c.Status,&c.AdminNote,&c.CreatedAt)
 	return &c, err
 }
 
 func (r *AdminRepository) Complaints(ctx context.Context) ([]domain.Complaint, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT c.id::text,c.reporter_id::text,u.full_name,c.subject,c.message,
-		       COALESCE(c.business_id::text,''),COALESCE(b.name,''),c.status,
+		       COALESCE(c.business_id::text,''),COALESCE(b.name,''),
+		       COALESCE(c.listing_id::text,''),COALESCE(l.title,''),c.status,
 		       COALESCE(c.admin_note,''),to_char(c.created_at,'YYYY-MM-DD HH24:MI')
 		FROM complaints c JOIN users u ON u.id=c.reporter_id
 		LEFT JOIN businesses b ON b.id=c.business_id
+		LEFT JOIN bag_listings l ON l.id=c.listing_id
 		ORDER BY c.created_at DESC`)
 	if err != nil { return nil, err }
 	defer rows.Close()
@@ -184,7 +253,7 @@ func (r *AdminRepository) Complaints(ctx context.Context) ([]domain.Complaint, e
 	for rows.Next() {
 		var c domain.Complaint
 		if err := rows.Scan(&c.ID,&c.ReporterID,&c.ReporterName,&c.Subject,&c.Message,
-			&c.BusinessID,&c.BusinessName,&c.Status,&c.AdminNote,&c.CreatedAt); err != nil {
+			&c.BusinessID,&c.BusinessName,&c.ListingID,&c.ListingTitle,&c.Status,&c.AdminNote,&c.CreatedAt); err != nil {
 			return nil, err
 		}
 		items=append(items,c)

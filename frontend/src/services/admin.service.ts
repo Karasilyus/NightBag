@@ -15,7 +15,8 @@ export const adminService = {
   getComplaints: () => apiClient.get('/admin/complaints'),
   updateComplaint: (id: string, status: string, note = '') =>
     apiClient.patch(`/admin/complaints/${id}`, { status, note }),
-  createComplaint: (subject: string, message: string, businessId = '') =>
-    apiClient.post('/complaints', { subject, message, business_id: businessId }),
+  createComplaint: (subject: string, message: string, target: { businessId?: string; listingId?: string } = {}) =>
+    apiClient.post('/complaints', { subject, message, business_id: target.businessId ?? '', listing_id: target.listingId ?? '' }),
+  getBusinessStats: (id: string) => apiClient.get(`/admin/businesses/${id}/stats`),
   getNotifications: () => apiClient.get<{ notifications: Record<string, unknown>[] }>('/users/me/notifications'),
 };
