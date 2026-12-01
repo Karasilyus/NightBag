@@ -116,6 +116,29 @@ func (r *BagRepository) CreateListing(ctx context.Context, in domain.CreateListi
 		in.ContentTags = []string{}
 	}
 
+	var approvalStatus string
+	err := r.pool.QueryRow(ctx, `
+		SELECT approval_status
+		FROM businesses
+		WHERE id = $1::uuid AND owner_id = $2`,
+		in.BusinessID, in.OwnerID,
+	).Scan(&approvalStatus)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, domain.ErrForbidden
+	}
+	if err != nil {
+		return nil, err
+	}
+	switch approvalStatus {
+	case "pending":
+		return nil, domain.ErrBusinessPending
+	case "rejected":
+		return nil, domain.ErrBusinessRejected
+	case "approved":
+	default:
+		return nil, domain.ErrForbidden
+	}
+
 	const q = `
 	WITH created AS (
 		INSERT INTO bag_listings (business_id, title, category, description, content_tags, allergen_note,
@@ -142,7 +165,7 @@ func (r *BagRepository) CreateListing(ctx context.Context, in domain.CreateListi
 	FROM created CROSS JOIN (SELECT count(*) FROM queued) AS queued_count`
 
 	var id string
-	err := r.pool.QueryRow(ctx, q,
+	err = r.pool.QueryRow(ctx, q,
 		in.BusinessID, in.OwnerID, in.Title, string(in.Category), in.Description, in.ContentTags,
 		in.AllergenNote, in.OriginalValue, in.Price, in.Quantity,
 		in.PickupDate, in.PickupStart, in.PickupEnd, in.PhotoURL,

@@ -157,7 +157,10 @@ const AuthScreen = ({ navigation }: any) => {
       }
     } catch (error: any) {
       if (isLogin) {
-        setErrorMsg('Giriş başarısız. E-posta veya şifrenizi kontrol edin.');
+        setErrorMsg(
+          error.response?.data?.error
+          || 'Giriş başarısız. E-posta veya şifrenizi kontrol edin.'
+        );
       } else if (!breachCheckCompleted) {
         console.error('Şifre güvenlik kontrolü tamamlanamadı:', error);
         setErrorMsg('Sızdırılmış şifre kontrolü yapılamadı. Bağlantınızı kontrol edip tekrar deneyin.');

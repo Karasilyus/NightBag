@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, SafeAreaView, ScrollView, TouchableOpacity, Tex
 import { Ionicons } from '@expo/vector-icons';
 import theme from '../constants/theme';
 import { businessService } from '../services/business.service';
+import { authService } from '../services/auth.service';
 
 const CATEGORIES = ['Fırın', 'Kafe', 'Tatlı', 'Yemek'];
 const CATEGORY_ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
@@ -27,12 +28,19 @@ const CreateBagScreen = ({ route, navigation }: any) => {
   const [pickupDayOffset, setPickupDayOffset] = useState(0);
   const [description, setDescription] = useState('Günün taze lezzetlerinden oluşan sürpriz seçki.');
   const [isPublishing, setIsPublishing] = useState(false);
+  const [approvalStatus, setApprovalStatus] = useState<'pending' | 'approved' | 'rejected' | undefined>();
   const parsedOriginalPrice = parseFloat(originalPrice.replace(',', '.')) || 0;
   const parsedPrice = parseFloat(price.replace(',', '.')) || 0;
   const discountPercent = parsedOriginalPrice > 0 && parsedPrice > 0
     ? Math.max(0, Math.round((1 - parsedPrice / parsedOriginalPrice) * 100))
     : 0;
   const businessId = routeBusinessId || loadedBusinessId;
+
+  useEffect(() => {
+    authService.getCurrentUser()
+      .then((user) => setApprovalStatus(user?.business_approval_status))
+      .catch((error) => console.error('İşletme onay durumu alınamadı:', error));
+  }, []);
 
   useEffect(() => {
     let isCancelled = false;
@@ -74,6 +82,20 @@ const CreateBagScreen = ({ route, navigation }: any) => {
   };
 
   const handlePublish = async () => {
+    if (approvalStatus === 'pending') {
+      Alert.alert(
+        'Onay bekleniyor',
+        'İşletmeniz henüz onaylanmadı. Admin onayından sonra çanta yayınlayabilirsiniz.'
+      );
+      return;
+    }
+    if (approvalStatus === 'rejected') {
+      Alert.alert(
+        'Başvuru reddedildi',
+        'İşletme kaydınız reddedildi. Çanta yayınlamak için kaydı yeniden inceletin.'
+      );
+      return;
+    }
     if (!businessId) {
       Alert.alert('İşletme bulunamadı', businessLoadError || 'İlan yayımlamak için işletme bilgisi gerekli.');
       return;

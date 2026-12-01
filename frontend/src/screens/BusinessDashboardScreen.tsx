@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, SafeAreaView, ScrollView, TouchableOpacity, Ima
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import theme from '../constants/theme';
 import { businessService } from '../services/business.service';
+import { authService } from '../services/auth.service';
 import PickupCodeScannerModal from '../components/PickupCodeScannerModal';
 
 const BusinessDashboardScreen = ({ navigation }: any) => {
@@ -54,10 +55,29 @@ const BusinessDashboardScreen = ({ navigation }: any) => {
     }
   };
 
-  const openPublishBag = () => {
+  const openPublishBag = async () => {
     if (!data?.businessId) {
       Alert.alert('İşletme bilgisi bulunamadı', 'Çanta yayınlamak için işletme bilgisi yeniden yüklenmeli.');
       return;
+    }
+    try {
+      const user = await authService.getCurrentUser();
+      if (user?.role === 'business_owner' && user.business_approval_status === 'pending') {
+        Alert.alert(
+          'Onay bekleniyor',
+          'İşletmeniz henüz onaylanmadı. Admin onayından sonra çanta yayınlayabilirsiniz.'
+        );
+        return;
+      }
+      if (user?.role === 'business_owner' && user.business_approval_status === 'rejected') {
+        Alert.alert(
+          'Başvuru reddedildi',
+          'İşletme kaydınız reddedildi. Çanta yayınlamak için kaydı yeniden inceletin.'
+        );
+        return;
+      }
+    } catch (error) {
+      console.error('Satıcı onay durumu kontrol edilemedi:', error);
     }
     navigation.navigate('PublishBag', { businessId: data.businessId });
   };

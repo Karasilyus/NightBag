@@ -22,6 +22,7 @@ type AuthResponse = {
     email: string;
     role: string;
     business_id?: string;
+    business_approval_status?: 'pending' | 'approved' | 'rejected';
     phone?: string;
   };
 };
