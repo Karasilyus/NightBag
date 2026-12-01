@@ -243,9 +243,6 @@ func (s *AuthService) Login(ctx context.Context, email, password string) (*domai
 		return nil, domain.ErrUserBanned
 	}
 	if u.Role == domain.RoleBusinessOwner {
-		if u.BusinessApprovalStatus == "pending" {
-			return nil, domain.ErrBusinessPending
-		}
 		if u.BusinessApprovalStatus == "rejected" {
 			return nil, domain.ErrBusinessRejected
 		}

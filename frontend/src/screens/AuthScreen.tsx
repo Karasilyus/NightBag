@@ -153,7 +153,12 @@ const AuthScreen = ({ navigation }: any) => {
       } else if (role === 'admin') {
         navigation.replace('AdminFlow');
       } else {
-        navigation.replace(role === 'business_owner' ? 'BusinessFlow' : 'MainFlow');
+        const status = result.data.user.business_approval_status;
+        navigation.replace(
+          role === 'business_owner' && status === 'approved'
+            ? 'BusinessFlow'
+            : 'MainFlow'
+        );
       }
     } catch (error: any) {
       if (isLogin) {

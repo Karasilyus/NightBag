@@ -29,7 +29,7 @@ const WelcomeScreen = ({ navigation }: any) => {
           navigation.replace(
             user.role === 'admin'
               ? 'AdminFlow'
-              : user.role === 'business_owner'
+              : user.role === 'business_owner' && user.business_approval_status === 'approved'
                 ? 'BusinessFlow'
                 : 'MainFlow'
           );

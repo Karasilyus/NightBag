@@ -21,6 +21,7 @@ const ProfileScreen = ({ navigation }: any) => {
     email: '',
     role: '',
     business_id: '',
+    business_approval_status: '' as '' | 'pending' | 'approved' | 'rejected',
     profilePhone: '',
     profileStats: { savedBags: 0, moneySaved: 0 },
     savedBusinesses: [] as FavoriteBusiness[]
@@ -43,13 +44,14 @@ const ProfileScreen = ({ navigation }: any) => {
   const [updatingFavoriteBusinessId, setUpdatingFavoriteBusinessId] = useState<string | null>(null);
   const canAccessBusinessPanel = user.role === 'business_owner'
     && Boolean(user.business_id)
+    && user.business_approval_status === 'approved'
     && Boolean(user.email.trim());
   const favoritePlaces = user.savedBusinesses;
 
   useEffect(() => {
     const loadUser = async () => {
       const results = await Promise.allSettled([
-        authService.getCurrentUser(),
+        authService.restoreSession(),
         preferencesService.getPreferences(),
         authService.getCurrentUserStats(),
         favoritesService.getFavoriteBusinesses(),
@@ -65,7 +67,8 @@ const ProfileScreen = ({ navigation }: any) => {
         setArePreferencesLoaded(true);
       }
       if (currentUserResult.status === 'fulfilled' && currentUserResult.value) {
-        setPasswordChangeRequired(Boolean((currentUserResult.value as any).password_change_required));
+        const currentUser = currentUserResult.value;
+        setPasswordChangeRequired(Boolean((currentUser as any).password_change_required));
         if (notificationsResult.status === 'fulfilled') {
           const list = (notificationsResult.value.data as any).notifications as any[];
           if (list?.some((item) => item.type === 'password_change')) {
@@ -82,8 +85,8 @@ const ProfileScreen = ({ navigation }: any) => {
         }
         try {
           profileDetails = await profileService.getCustomerDetails(
-            currentUserResult.value.id,
-            currentUserResult.value.fullName
+            currentUser.id,
+            currentUser.fullName
           );
         } catch (error) {
           console.error('Cihazdaki profil alanları yüklenemedi:', error);
@@ -91,8 +94,8 @@ const ProfileScreen = ({ navigation }: any) => {
         }
         setUser((previous) => ({
           ...previous,
-          ...currentUserResult.value,
-          fullName: profileDetails?.fullName || currentUserResult.value.fullName,
+          ...currentUser,
+          fullName: profileDetails?.fullName || currentUser.fullName,
           profilePhone: profileDetails?.phone || '',
           profileStats: statsResult.status === 'fulfilled' ? statsResult.value : previous.profileStats,
           savedBusinesses: favoritesResult.status === 'fulfilled'
@@ -316,6 +319,19 @@ const ProfileScreen = ({ navigation }: any) => {
       </View>
 
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+        {user.role === 'business_owner' && user.business_approval_status === 'pending' && (
+          <View style={styles.approvalPending}>
+            <View style={styles.approvalPendingIcon}>
+              <Ionicons name="time-outline" size={20} color="#B7791F" />
+            </View>
+            <View style={styles.approvalPendingCopy}>
+              <Text style={styles.approvalPendingTitle}>İşletme onayı bekleniyor</Text>
+              <Text style={styles.approvalPendingText}>
+                Admin işletme başvurunu onaylayana kadar müşteri özelliklerini kullanabilirsin. Onaydan sonra çanta yayınlayabilirsin.
+              </Text>
+            </View>
+          </View>
+        )}
         {passwordChangeRequired && (
           <TouchableOpacity style={styles.passwordWarning} onPress={() => navigation.navigate('PasswordReset', { initialEmail: user.email })}>
             <View style={styles.passwordWarningIcon}>
@@ -649,6 +665,11 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', justifyContent: 'space-between', padding: theme.SIZES.l, paddingTop: theme.SIZES.xl },
   headerTitle: { ...theme.FONTS.h2, color: theme.COLORS.text },
   scrollContent: { paddingHorizontal: theme.SIZES.l, paddingBottom: 100 },
+  approvalPending: { flexDirection: 'row', alignItems: 'flex-start', gap: theme.SIZES.s, backgroundColor: '#FFF8E6', borderWidth: 1, borderColor: '#EBCB82', borderRadius: theme.SIZES.radius, padding: theme.SIZES.m, marginBottom: theme.SIZES.m },
+  approvalPendingIcon: { width: 38, height: 38, borderRadius: 19, backgroundColor: '#FBECC8', alignItems: 'center', justifyContent: 'center' },
+  approvalPendingCopy: { flex: 1 },
+  approvalPendingTitle: { ...theme.FONTS.body2, color: theme.COLORS.text, fontWeight: '700' },
+  approvalPendingText: { ...theme.FONTS.caption, color: theme.COLORS.textSecondary, marginTop: 2, lineHeight: 18 },
   passwordWarning: { flexDirection: 'row', alignItems: 'center', gap: theme.SIZES.s, backgroundColor: '#FFF4F1', borderWidth: 1, borderColor: '#F1C8C1', borderRadius: theme.SIZES.radius, padding: theme.SIZES.m, marginBottom: theme.SIZES.m },
   passwordWarningIcon: { width: 38, height: 38, borderRadius: 19, backgroundColor: '#FDEAE7', alignItems: 'center', justifyContent: 'center' },
   passwordWarningTitle: { ...theme.FONTS.body2, color: theme.COLORS.text, fontWeight: '700' },
