@@ -54,9 +54,9 @@ type Listing struct {
 }
 
 type FavoriteBusiness struct {
-	BusinessID          string  `json:"business_id"`
-	BusinessName        string  `json:"business_name"`
-	PhotoURL            *string `json:"photo_url,omitempty"`
+	BusinessID           string  `json:"business_id"`
+	BusinessName         string  `json:"business_name"`
+	PhotoURL             *string `json:"photo_url,omitempty"`
 	NotificationsEnabled bool    `json:"notifications_enabled"`
 }
 
@@ -107,6 +107,7 @@ type Reservation struct {
 	BusinessName    string     `json:"business_name"`
 	BusinessAddress string     `json:"business_address"`
 	Title           string     `json:"title"`
+	PhotoURL        *string    `json:"photo_url,omitempty"`
 	PickupDate      string     `json:"pickup_date"`
 	PickupStart     string     `json:"pickup_start"`
 	PickupEnd       string     `json:"pickup_end"`
@@ -193,34 +194,34 @@ type PaymentOrderStatus struct {
 }
 
 type AdminDashboard struct {
-	UsersTotal       int `json:"users_total"`
-	BusinessesTotal  int `json:"businesses_total"`
-	PendingBusinesses int `json:"pending_businesses"`
-	OpenComplaints   int `json:"open_complaints"`
-	BagsSoldMonth    int `json:"bags_sold_month"`
-	RevenueMonth     float64 `json:"revenue_month"`
+	UsersTotal        int     `json:"users_total"`
+	BusinessesTotal   int     `json:"businesses_total"`
+	PendingBusinesses int     `json:"pending_businesses"`
+	OpenComplaints    int     `json:"open_complaints"`
+	BagsSoldMonth     int     `json:"bags_sold_month"`
+	RevenueMonth      float64 `json:"revenue_month"`
 }
 
 type AdminBusiness struct {
-	ID             string  `json:"id"`
-	Name           string  `json:"name"`
-	Category       string  `json:"category"`
-	Description    string  `json:"description"`
-	Address        string  `json:"address"`
-	District       string  `json:"district"`
-	City           string  `json:"city"`
-	Lat            float64 `json:"lat"`
-	Lon            float64 `json:"lon"`
-	Phone          string  `json:"phone"`
-	OwnerName      string  `json:"owner_name"`
-	OwnerEmail     string  `json:"owner_email"`
-	ApprovalStatus string  `json:"approval_status"`
-	RejectionReason string `json:"rejection_reason"`
-	IsActive       bool    `json:"is_active"`
-	BagsSold       int     `json:"bags_sold"`
-	Revenue        float64 `json:"revenue"`
-	Customers      int     `json:"customers"`
-	AveragePrice   float64 `json:"average_price"`
+	ID              string  `json:"id"`
+	Name            string  `json:"name"`
+	Category        string  `json:"category"`
+	Description     string  `json:"description"`
+	Address         string  `json:"address"`
+	District        string  `json:"district"`
+	City            string  `json:"city"`
+	Lat             float64 `json:"lat"`
+	Lon             float64 `json:"lon"`
+	Phone           string  `json:"phone"`
+	OwnerName       string  `json:"owner_name"`
+	OwnerEmail      string  `json:"owner_email"`
+	ApprovalStatus  string  `json:"approval_status"`
+	RejectionReason string  `json:"rejection_reason"`
+	IsActive        bool    `json:"is_active"`
+	BagsSold        int     `json:"bags_sold"`
+	Revenue         float64 `json:"revenue"`
+	Customers       int     `json:"customers"`
+	AveragePrice    float64 `json:"average_price"`
 }
 
 type AdminBagTypeStat struct {
@@ -252,16 +253,16 @@ type AdminUser struct {
 }
 
 type Complaint struct {
-	ID         string `json:"id"`
-	ReporterID string `json:"reporter_id"`
+	ID           string `json:"id"`
+	ReporterID   string `json:"reporter_id"`
 	ReporterName string `json:"reporter_name"`
-	Subject    string `json:"subject"`
-	Message    string `json:"message"`
-	BusinessID string `json:"business_id,omitempty"`
+	Subject      string `json:"subject"`
+	Message      string `json:"message"`
+	BusinessID   string `json:"business_id,omitempty"`
 	BusinessName string `json:"business_name,omitempty"`
-	ListingID  string `json:"listing_id,omitempty"`
+	ListingID    string `json:"listing_id,omitempty"`
 	ListingTitle string `json:"listing_title,omitempty"`
-	Status     string `json:"status"`
-	AdminNote  string `json:"admin_note"`
-	CreatedAt  string `json:"created_at"`
+	Status       string `json:"status"`
+	AdminNote    string `json:"admin_note"`
+	CreatedAt    string `json:"created_at"`
 }

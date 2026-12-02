@@ -1,4 +1,4 @@
-import { apiClient } from './api';
+import { apiClient, resolveMediaUrl } from './api';
 import { mapListingToBag } from './bag.service';
 
 export interface FavoriteBusinessListing {
@@ -69,7 +69,7 @@ const loadFavoriteBusinesses = async (): Promise<FavoriteBusiness[]> => {
         return {
           businessId: item.business_id,
           businessName: item.business_name,
-          imageUrl: typeof item.photo_url === 'string' ? item.photo_url : '',
+          imageUrl: resolveMediaUrl(item.photo_url) || '',
           notificationsEnabled: item.notifications_enabled,
         };
       });

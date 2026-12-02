@@ -1,4 +1,6 @@
-import { apiClient } from './api';
+import { apiClient, resolveMediaUrl } from './api';
+
+const defaultBagImage = 'https://images.unsplash.com/photo-1509440159596-0249088772ff?q=80&w=1000&auto=format&fit=crop';
 
 // Backend'den dönen Reservation tipini frontend'in beklediği formata dönüştürür.
 const mapReservation = (r: any) => ({
@@ -15,7 +17,7 @@ const mapReservation = (r: any) => ({
   quantity: r.quantity,
   code: r.pickup_code,
   status: r.status === 'pending_pickup' ? 'active' : 'past',
-  imageUrl: 'https://images.unsplash.com/photo-1509440159596-0249088772ff?q=80&w=1000&auto=format&fit=crop',
+  imageUrl: resolveMediaUrl(r.photo_url) || defaultBagImage,
   rating: null,
   coordinate: { latitude: r.lat, longitude: r.lon },
   pickedUpAt: r.picked_up_at,

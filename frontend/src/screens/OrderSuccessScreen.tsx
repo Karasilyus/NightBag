@@ -6,6 +6,8 @@ import { notificationsService } from '../services/notifications.service';
 import { preferencesService } from '../services/preferences.service';
 import PickupCodeQrCard from '../components/PickupCodeQrCard';
 
+const defaultBagImage = 'https://images.unsplash.com/photo-1509440159596-0249088772ff?q=80&w=1000&auto=format&fit=crop';
+
 const OrderSuccessScreen = ({ route, navigation }: any) => {
   const reservation = route?.params?.reservation;
   const [reminderMessage, setReminderMessage] = useState('');
@@ -16,7 +18,7 @@ const OrderSuccessScreen = ({ route, navigation }: any) => {
   const date = reservation?.date || 'Tarih bilgisi alınamadı';
   const quantity = reservation?.quantity;
   const price = reservation?.price;
-  const imageUrl = reservation?.imageUrl || 'https://images.unsplash.com/photo-1509440159596-0249088772ff?q=80&w=1000&auto=format&fit=crop';
+  const imageUrl = reservation?.imageUrl || defaultBagImage;
 
   useEffect(() => {
     let isCancelled = false;
