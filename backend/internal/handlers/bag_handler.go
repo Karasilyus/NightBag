@@ -70,6 +70,7 @@ func (h *BagHandler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/favorites/businesses", h.auth(h.listFavoriteBusinesses))
 
 	mux.HandleFunc("POST /api/v1/business/{businessID}/listings", h.auth(h.createListing))
+	mux.HandleFunc("GET /api/v1/business/listings", h.auth(h.businessListings))
 	mux.HandleFunc("GET /api/v1/business/overview", h.auth(h.overview))
 	mux.HandleFunc("GET /api/v1/business/me", h.auth(h.myBusiness))
 	mux.HandleFunc("PUT /api/v1/business/me", h.auth(h.updateMyBusiness))
@@ -104,6 +105,8 @@ func writeError(w http.ResponseWriter, err error) {
 	msg := "sunucu hatası"
 
 	switch {
+	case errors.Is(err, domain.ErrComplaintPickupRequired):
+		status, msg = http.StatusBadRequest, err.Error()
 	case errors.Is(err, domain.ErrInvalidInput):
 		status, msg = http.StatusBadRequest, err.Error()
 	case errors.Is(err, domain.ErrNotFound), errors.Is(err, domain.ErrReservationNotFound):
@@ -353,6 +356,15 @@ func (h *BagHandler) overview(w http.ResponseWriter, r *http.Request, ownerID st
 		return
 	}
 	writeJSON(w, http.StatusOK, o)
+}
+
+func (h *BagHandler) businessListings(w http.ResponseWriter, r *http.Request, ownerID string) {
+	items, err := h.svc.BusinessListings(r.Context(), ownerID)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, items)
 }
 
 func (h *BagHandler) completePickup(w http.ResponseWriter, r *http.Request, ownerID string) {

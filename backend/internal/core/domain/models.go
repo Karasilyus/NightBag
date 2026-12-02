@@ -133,6 +133,25 @@ type BusinessOverview struct {
 	TodaysBag *TodaysBag `json:"todaysBag"`
 }
 
+type BusinessListing struct {
+	ID                string      `json:"id"`
+	Title             string      `json:"title"`
+	Category          BagCategory `json:"category"`
+	Description       string      `json:"description"`
+	AllergenNote      *string     `json:"allergen_note,omitempty"`
+	OriginalValue     float64     `json:"original_value"`
+	Price             float64     `json:"price"`
+	QuantityTotal     int         `json:"quantity_total"`
+	QuantityRemaining int         `json:"quantity_remaining"`
+	PickupDate        string      `json:"pickup_date"`
+	PickupStart       string      `json:"pickup_start"`
+	PickupEnd         string      `json:"pickup_end"`
+	PhotoURL          *string     `json:"photo_url,omitempty"`
+	Status            string      `json:"status"`
+	IsActive          bool        `json:"is_active"`
+	PublishedAt       string      `json:"published_at"`
+}
+
 type UserStats struct {
 	BagsSaved  int     `json:"bags_saved"`
 	MoneySaved float64 `json:"money_saved"`

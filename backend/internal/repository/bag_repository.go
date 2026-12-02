@@ -446,6 +446,50 @@ func (r *BagRepository) BusinessOverview(ctx context.Context, ownerID string) (*
 	return &o, nil
 }
 
+func (r *BagRepository) BusinessListings(ctx context.Context, ownerID string) ([]domain.BusinessListing, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT l.id::text, l.title, l.category::text, COALESCE(l.description,''),
+		       l.allergen_note, l.original_value::float8, l.price::float8,
+		       l.quantity_total, l.quantity_remaining,
+		       to_char(l.pickup_date,'YYYY-MM-DD'),
+		       to_char(l.pickup_start,'HH24:MI'), to_char(l.pickup_end,'HH24:MI'),
+		       l.photo_url, l.status::text,
+		       activity.is_active,
+		       to_char(COALESCE(l.published_at,l.created_at),'YYYY-MM-DD HH24:MI')
+		FROM bag_listings l
+		JOIN businesses b ON b.id=l.business_id
+		CROSS JOIN LATERAL (
+			SELECT l.status='published' AND l.quantity_remaining>0
+			       AND (l.pickup_date+l.pickup_end)>(now() AT TIME ZONE 'Europe/Istanbul') AS is_active
+		) activity
+		WHERE b.owner_id=$1 AND l.status<>'draft'
+		ORDER BY activity.is_active DESC,
+		         CASE WHEN activity.is_active THEN l.pickup_date END ASC NULLS LAST,
+		         CASE WHEN activity.is_active THEN l.pickup_start END ASC NULLS LAST,
+		         COALESCE(l.published_at,l.created_at) DESC`, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := []domain.BusinessListing{}
+	for rows.Next() {
+		var item domain.BusinessListing
+		var category string
+		if err := rows.Scan(
+			&item.ID, &item.Title, &category, &item.Description, &item.AllergenNote,
+			&item.OriginalValue, &item.Price, &item.QuantityTotal, &item.QuantityRemaining,
+			&item.PickupDate, &item.PickupStart, &item.PickupEnd, &item.PhotoURL,
+			&item.Status, &item.IsActive, &item.PublishedAt,
+		); err != nil {
+			return nil, err
+		}
+		item.Category = domain.BagCategory(category)
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
 func (r *BagRepository) BusinessReservations(ctx context.Context, ownerID string) ([]domain.Reservation, error) {
 	q := reservationSelect + ` WHERE b.owner_id = $1 AND r.status = 'pending_pickup' ORDER BY r.created_at ASC`
 

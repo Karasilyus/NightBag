@@ -186,6 +186,10 @@ func (s *BagService) BusinessOverview(ctx context.Context, ownerID string) (*dom
 	return s.repo.BusinessOverview(ctx, ownerID)
 }
 
+func (s *BagService) BusinessListings(ctx context.Context, ownerID string) ([]domain.BusinessListing, error) {
+	return s.repo.BusinessListings(ctx, ownerID)
+}
+
 func (s *BagService) BusinessReservations(ctx context.Context, ownerID string) ([]domain.Reservation, error) {
 	return s.repo.BusinessReservations(ctx, ownerID)
 }

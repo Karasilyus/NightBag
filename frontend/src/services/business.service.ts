@@ -4,7 +4,24 @@ interface BusinessOverviewResponse {
   published: number;
   reserved: number;
   remaining: number;
-  todaysBag: { title: string; imageUrl?: string | null } | null;
+}
+
+interface BusinessListingResponse {
+  id: string;
+  title: string;
+  category: string;
+  description: string;
+  allergen_note?: string | null;
+  original_value: number;
+  price: number;
+  quantity_total: number;
+  quantity_remaining: number;
+  pickup_date: string;
+  pickup_start: string;
+  pickup_end: string;
+  status: string;
+  is_active: boolean;
+  published_at: string;
 }
 
 interface BusinessResponse {
@@ -31,6 +48,24 @@ interface BusinessReservation {
   pickup_end: string;
   total_price: number;
 }
+
+const mapBusinessListing = (listing: BusinessListingResponse) => ({
+  id: listing.id,
+  title: listing.title,
+  category: listing.category,
+  description: listing.description,
+  allergenNote: listing.allergen_note || '',
+  originalValue: listing.original_value,
+  price: listing.price,
+  quantityTotal: listing.quantity_total,
+  quantityRemaining: listing.quantity_remaining,
+  pickupDate: listing.pickup_date,
+  pickupStart: listing.pickup_start,
+  pickupEnd: listing.pickup_end,
+  status: listing.status,
+  isActive: listing.is_active,
+  publishedAt: listing.published_at,
+});
 
 const mapBusinessOrder = (reservation: BusinessReservation) => ({
   id: reservation.id,
@@ -62,10 +97,11 @@ export const businessService = {
    * BusinessDashboardScreen'de kullanılır.
    */
   getDashboardData: async (): Promise<{ data: any }> => {
-    const [overviewResponse, businessResponse, ordersResponse] = await Promise.all([
+    const [overviewResponse, businessResponse, ordersResponse, listingsResponse] = await Promise.all([
       apiClient.get<BusinessOverviewResponse>('/business/overview'),
       businessService.getMyBusiness(),
       apiClient.get<BusinessReservation[]>('/business/reservations'),
+      apiClient.get<BusinessListingResponse[]>('/business/listings'),
     ]);
     const overview = overviewResponse.data;
     if (
@@ -79,9 +115,9 @@ export const businessService = {
     if (!Array.isArray(ordersResponse.data)) {
       throw new Error('İşletme rezervasyonları yanıtı geçersiz.');
     }
-
-    const todaysBag = overview.todaysBag;
-    const imageUrl = typeof todaysBag?.imageUrl === 'string' ? todaysBag.imageUrl : '';
+    if (!Array.isArray(listingsResponse.data)) {
+      throw new Error('İşletme çanta ilanları yanıtı geçersiz.');
+    }
 
     return {
       data: {
@@ -97,12 +133,7 @@ export const businessService = {
           sold: overview.reserved,
           remaining: overview.remaining,
         },
-        todaysBag: todaysBag
-          ? {
-              title: todaysBag.title,
-              imageUrl: imageUrl || undefined,
-            }
-          : null,
+        listings: listingsResponse.data.map(mapBusinessListing),
         orders: ordersResponse.data.map(mapBusinessOrder),
       },
     };

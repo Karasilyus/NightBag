@@ -26,6 +26,7 @@ func (h *AdminHandler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/admin/users", h.auth(h.users))
 	mux.HandleFunc("PATCH /api/v1/admin/users/{id}/ban", h.auth(h.banUser))
 	mux.HandleFunc("POST /api/v1/admin/users/{id}/password-change", h.auth(h.requirePasswordChange))
+	mux.HandleFunc("POST /api/v1/admin/users/password-change", h.auth(h.requirePasswordChangeMany))
 	mux.HandleFunc("GET /api/v1/admin/complaints", h.auth(h.complaints))
 	mux.HandleFunc("PATCH /api/v1/admin/complaints/{id}", h.auth(h.updateComplaint))
 	mux.HandleFunc("POST /api/v1/complaints", h.userAuth(h.createComplaint))
@@ -144,6 +145,42 @@ func (h *AdminHandler) requirePasswordChange(w http.ResponseWriter,r *http.Reque
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (h *AdminHandler) requirePasswordChangeMany(w http.ResponseWriter, r *http.Request, _ string) {
+	var req struct {
+		UserIDs []string `json:"user_ids"`
+		Message string   `json:"message"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	if len(req.UserIDs) == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "en az bir kullanıcı seçilmelidir"})
+		return
+	}
+	seen := make(map[string]struct{}, len(req.UserIDs))
+	for _, id := range req.UserIDs {
+		if !domain.IsUUID(id) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "geçersiz kullanıcı kimliği"})
+			return
+		}
+		if _, exists := seen[id]; exists {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "aynı kullanıcı birden fazla seçilemez"})
+			return
+		}
+		seen[id] = struct{}{}
+	}
+	title := "Zorunlu şifre değişikliği"
+	message := req.Message
+	if message == "" {
+		message = "Güvenliğiniz için lütfen şifrenizi şimdi değiştirin."
+	}
+	if err := h.repo.RequirePasswordChangeMany(r.Context(), req.UserIDs, title, message); err != nil {
+		writeError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (h *AdminHandler) complaints(w http.ResponseWriter,r *http.Request,_ string){
 	data,err:=h.repo.Complaints(r.Context())
 	if err!=nil{writeError(w,err);return}
@@ -164,6 +201,9 @@ func (h *AdminHandler) createComplaint(w http.ResponseWriter,r *http.Request,use
 	if req.Subject==""||req.Message==""{writeJSON(w,http.StatusBadRequest,map[string]string{"error":"konu ve mesaj zorunlu"});return}
 	if (req.BusinessID!=""&&!domain.IsUUID(req.BusinessID))||(req.ListingID!=""&&!domain.IsUUID(req.ListingID)){
 		writeJSON(w,http.StatusBadRequest,map[string]string{"error":"geçersiz işletme veya çanta kimliği"});return
+	}
+	if req.BusinessID!=""&&req.ListingID==""{
+		writeJSON(w,http.StatusBadRequest,map[string]string{"error":"işletme şikayeti teslim alınmış bir çantayla ilişkilendirilmeli"});return
 	}
 	data,err:=h.repo.CreateComplaint(r.Context(),userID,req.Subject,req.Message,req.BusinessID,req.ListingID)
 	if err!=nil{writeError(w,err);return}

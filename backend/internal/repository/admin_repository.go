@@ -213,17 +213,57 @@ func (r *AdminRepository) RequirePasswordChange(ctx context.Context, userID, tit
 	return tx.Commit(ctx)
 }
 
+func (r *AdminRepository) RequirePasswordChangeMany(ctx context.Context, userIDs []string, title, message string) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	tag, err := tx.Exec(ctx, `
+		UPDATE users
+		SET password_change_required=TRUE, token_version=token_version+1
+		WHERE id::text = ANY($1::text[]) AND role <> 'admin'`, userIDs)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != int64(len(userIDs)) {
+		return domain.ErrInvalidInput
+	}
+	_, err = tx.Exec(ctx, `
+		INSERT INTO admin_notifications(user_id,title,message,type)
+		SELECT id,$2,$3,'password_change'
+		FROM users
+		WHERE id::text = ANY($1::text[]) AND role <> 'admin'`, userIDs, title, message)
+	if err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
 func (r *AdminRepository) CreateComplaint(ctx context.Context, reporterID, subject, message, businessID, listingID string) (*domain.Complaint, error) {
 	if listingID != "" {
 		var owner string
-		err := r.pool.QueryRow(ctx, `SELECT business_id::text FROM bag_listings WHERE id=$1`, listingID).Scan(&owner)
+		err := r.pool.QueryRow(ctx, `
+			SELECT l.business_id::text
+			FROM bag_listings l
+			WHERE l.id=$1
+			  AND EXISTS (
+				SELECT 1 FROM reservations r
+				WHERE r.listing_id=l.id AND r.user_id=$2 AND r.status='picked_up'
+			  )`, listingID, reporterID).Scan(&owner)
 		if err == pgx.ErrNoRows {
-			return nil, domain.ErrInvalidInput
+			return nil, domain.ErrComplaintPickupRequired
 		}
 		if err != nil {
 			return nil, err
 		}
+		if businessID != "" && businessID != owner {
+			return nil, domain.ErrInvalidInput
+		}
 		businessID = owner
+	} else if businessID != "" {
+		return nil, domain.ErrInvalidInput
 	}
 	var c domain.Complaint
 	err := r.pool.QueryRow(ctx, `

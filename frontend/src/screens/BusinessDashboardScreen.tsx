@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, SafeAreaView, ScrollView, TouchableOpacity, Image, TextInput, ActivityIndicator, Alert } from 'react-native';
+import { View, Text, StyleSheet, SafeAreaView, ScrollView, TouchableOpacity, TextInput, ActivityIndicator, Alert } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import theme from '../constants/theme';
 import { businessService } from '../services/business.service';
@@ -13,6 +13,7 @@ const BusinessDashboardScreen = ({ navigation }: any) => {
   const [searchCode, setSearchCode] = useState('');
   const [isVerifying, setIsVerifying] = useState(false);
   const [isScannerVisible, setIsScannerVisible] = useState(false);
+  const [listingTab, setListingTab] = useState<'active' | 'history'>('active');
 
   const fetchData = async () => {
     setIsLoading(true);
@@ -81,6 +82,11 @@ const BusinessDashboardScreen = ({ navigation }: any) => {
     }
     navigation.navigate('PublishBag', { businessId: data.businessId });
   };
+
+  const listings = Array.isArray(data?.listings) ? data.listings : [];
+  const activeListings = listings.filter((listing: any) => listing.isActive);
+  const historyListings = listings.filter((listing: any) => !listing.isActive);
+  const visibleListings = listingTab === 'active' ? activeListings : historyListings;
 
   if (isLoading || !data) {
     return (
@@ -152,51 +158,94 @@ const BusinessDashboardScreen = ({ navigation }: any) => {
         </View>
 
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Bugünün çantası</Text>
+          <View style={styles.listingHeading}>
+            <Text style={styles.sectionTitle}>Çanta ilanları</Text>
+            <Text style={styles.listingDescription}>Her ilan ayrı listelenir; geçmiş yayınlarını da buradan görebilirsin.</Text>
+          </View>
           <TouchableOpacity style={styles.addBtn} onPress={openPublishBag}>
             <Ionicons name="add" size={16} color={theme.COLORS.primary} />
             <Text style={styles.addBtnText}>Yeni çanta</Text>
           </TouchableOpacity>
         </View>
 
-        {/* Bugünün Çantası (Null-Safe) */}
-        {data.todaysBag ? (
-          <>
-            <View style={styles.bagCard}>
-              {data.todaysBag.imageUrl
-                ? <Image source={{ uri: data.todaysBag.imageUrl }} style={styles.bagImage} />
-                : <View style={[styles.bagImage, styles.bagImagePlaceholder]}><Ionicons name="bag-outline" size={24} color={theme.COLORS.primary} /></View>}
-              <View style={styles.bagInfo}>
-                <Text style={styles.bagTitle}>{data.todaysBag.title}</Text>
-                {data.todaysBag.price != null
-                  ? <Text style={styles.bagPrice}>
-                      {data.todaysBag.price} ₺{' '}
-                      {data.todaysBag.originalPrice != null
-                        ? <Text style={styles.originalPrice}>{data.todaysBag.originalPrice} ₺</Text>
-                        : null}
+        <View style={styles.listingTabs}>
+          <TouchableOpacity
+            style={[styles.listingTab, listingTab === 'active' && styles.listingTabActive]}
+            onPress={() => setListingTab('active')}
+            accessibilityRole="button"
+            accessibilityState={{ selected: listingTab === 'active' }}
+          >
+            <Text style={[styles.listingTabText, listingTab === 'active' && styles.listingTabTextActive]}>
+              Yayında ({activeListings.length})
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.listingTab, listingTab === 'history' && styles.listingTabActive]}
+            onPress={() => setListingTab('history')}
+            accessibilityRole="button"
+            accessibilityState={{ selected: listingTab === 'history' }}
+          >
+            <Text style={[styles.listingTabText, listingTab === 'history' && styles.listingTabTextActive]}>
+              Geçmiş ({historyListings.length})
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {visibleListings.length > 0 ? (
+          <View style={styles.listingList}>
+            {visibleListings.map((listing: any) => {
+              const statusLabel = listing.isActive
+                ? 'Yayında'
+                : listing.status === 'sold_out'
+                  ? 'Tükendi'
+                  : listing.status === 'closed'
+                    ? 'Kapatıldı'
+                    : 'Süresi doldu';
+              const categoryLabels: Record<string, string> = {
+                firin: 'Fırın',
+                kafe: 'Kafe',
+                tatli: 'Tatlı',
+                yemek: 'Yemek',
+              };
+
+              return (
+                <View key={listing.id} style={styles.listingCard}>
+                  <View style={styles.listingTopRow}>
+                    <Text style={styles.listingTitle}>{listing.title}</Text>
+                    <Text style={[styles.listingStatus, !listing.isActive && styles.listingStatusPast]}>
+                      {statusLabel}
                     </Text>
-                  : null}
-                {data.todaysBag.time ? <Text style={styles.bagTime}>Teslim: {data.todaysBag.time}</Text> : null}
-              </View>
-              <View style={styles.bagAction}>
-                <Ionicons name="chevron-forward" size={20} color={theme.COLORS.textSecondary} />
-              </View>
-            </View>
-            <Text style={styles.bagHelper}>
-              Satılan çanta: {data.stats.sold} / {data.stats.published} • Kalan: {data.stats.remaining}.
-            </Text>
-          </>
+                  </View>
+                  <Text style={styles.listingMeta}>
+                    {categoryLabels[listing.category] || listing.category} · {listing.pickupDate} · {listing.pickupStart}-{listing.pickupEnd}
+                  </Text>
+                  <View style={styles.listingBottomRow}>
+                    <Text style={styles.listingQuantity}>
+                      Kalan {listing.quantityRemaining} / {listing.quantityTotal}
+                    </Text>
+                    <Text style={styles.listingPrice}>{Number(listing.price).toLocaleString('tr-TR')} ₺</Text>
+                  </View>
+                  {!!listing.allergenNote && (
+                    <View style={styles.listingAllergen}>
+                      <Ionicons name="warning-outline" size={15} color={theme.COLORS.textSecondary} />
+                      <Text style={styles.listingAllergenText}>Alerjen: {listing.allergenNote}</Text>
+                    </View>
+                  )}
+                </View>
+              );
+            })}
+          </View>
         ) : (
-          <View style={styles.emptyBagCard}>
-            <Ionicons name="bag-add-outline" size={32} color={theme.COLORS.textSecondary} />
-            <Text style={styles.emptyBagTitle}>Bugün için aktif çanta ilanı yok</Text>
-            <Text style={styles.emptyBagDesc}>
-              Kalan ürünlerini değerlendirmek ve israfı önlemek için hemen yeni bir sürpriz çanta yayınlayabilirsin.
+          <View style={styles.listingsEmpty}>
+            <Ionicons name={listingTab === 'active' ? 'bag-outline' : 'time-outline'} size={26} color={theme.COLORS.textSecondary} />
+            <Text style={styles.listingsEmptyText}>
+              {listingTab === 'active' ? 'Şu anda yayında çantanız yok.' : 'Henüz geçmiş çanta ilanınız yok.'}
             </Text>
-            <TouchableOpacity style={styles.emptyBagBtn} onPress={openPublishBag}>
-              <Ionicons name="add" size={18} color={theme.COLORS.card} />
-              <Text style={styles.emptyBagBtnText}>Çanta Yayınla</Text>
-            </TouchableOpacity>
+            {listingTab === 'active' && (
+              <TouchableOpacity style={styles.emptyListingsAction} onPress={openPublishBag}>
+                <Text style={styles.emptyListingsActionText}>Yeni çanta yayınla</Text>
+              </TouchableOpacity>
+            )}
           </View>
         )}
 
@@ -276,19 +325,6 @@ const BusinessDashboardScreen = ({ navigation }: any) => {
           )}
         </View>
 
-        {/* Müşteri Moduna Geçiş Kartı */}
-        <TouchableOpacity 
-          style={styles.customerSwitchBtn} 
-          onPress={() => navigation.navigate('MainFlow')}
-        >
-          <Ionicons name="person-circle-outline" size={24} color={theme.COLORS.primary} />
-          <View style={{ flex: 1 }}>
-            <Text style={styles.customerSwitchTitle}>Müşteri Paneline Geç</Text>
-            <Text style={styles.customerSwitchDesc}>Sürpriz çantaları keşfet ve sipariş ver</Text>
-          </View>
-          <Ionicons name="arrow-forward" size={18} color={theme.COLORS.primary} />
-        </TouchableOpacity>
-
       </ScrollView>
       <PickupCodeScannerModal
         visible={isScannerVisible}
@@ -328,23 +364,31 @@ const styles = StyleSheet.create({
   statLabel: { ...theme.FONTS.caption, color: theme.COLORS.textSecondary, textAlign: 'center' },
   sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: theme.SIZES.m },
   sectionTitle: { ...theme.FONTS.h3, color: theme.COLORS.text },
+  listingHeading: { flex: 1, marginRight: theme.SIZES.s },
+  listingDescription: { ...theme.FONTS.caption, color: theme.COLORS.textSecondary, marginTop: 3, lineHeight: 17 },
   addBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: theme.COLORS.card, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, borderWidth: 1, borderColor: theme.COLORS.border },
   addBtnText: { ...theme.FONTS.caption, color: theme.COLORS.primary, fontWeight: '600' },
-  bagCard: { flexDirection: 'row', backgroundColor: theme.COLORS.card, padding: theme.SIZES.m, borderRadius: theme.SIZES.radius, borderWidth: 1, borderColor: theme.COLORS.primary, alignItems: 'center' },
-  bagImage: { width: 60, height: 60, borderRadius: theme.SIZES.radius },
-  bagImagePlaceholder: { alignItems: 'center', justifyContent: 'center', backgroundColor: theme.COLORS.tagBackground },
-  bagInfo: { flex: 1, marginLeft: theme.SIZES.m },
-  bagTitle: { ...theme.FONTS.body2, fontWeight: '600', color: theme.COLORS.text, marginBottom: 4 },
-  bagPrice: { ...theme.FONTS.body2, fontWeight: '700', color: theme.COLORS.primary, marginBottom: 2 },
-  originalPrice: { ...theme.FONTS.caption, color: theme.COLORS.textSecondary, textDecorationLine: 'line-through', fontWeight: '400' },
-  bagTime: { ...theme.FONTS.caption, color: theme.COLORS.textSecondary },
-  bagAction: { padding: theme.SIZES.s },
-  bagHelper: { ...theme.FONTS.caption, color: theme.COLORS.textSecondary, marginTop: theme.SIZES.s, textAlign: 'center' },
-  emptyBagCard: { backgroundColor: theme.COLORS.card, padding: theme.SIZES.l, borderRadius: theme.SIZES.radius, borderWidth: 1, borderColor: theme.COLORS.border, alignItems: 'center', gap: 8 },
-  emptyBagTitle: { ...theme.FONTS.body2, fontWeight: '600', color: theme.COLORS.text },
-  emptyBagDesc: { ...theme.FONTS.caption, color: theme.COLORS.textSecondary, textAlign: 'center', lineHeight: 18, marginBottom: 6 },
-  emptyBagBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: theme.COLORS.primary, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 20 },
-  emptyBagBtnText: { ...theme.FONTS.body2, color: theme.COLORS.card, fontWeight: '600' },
+  listingTabs: { flexDirection: 'row', gap: theme.SIZES.s, marginBottom: theme.SIZES.s },
+  listingTab: { minHeight: 40, justifyContent: 'center', paddingHorizontal: theme.SIZES.m, borderRadius: 20, backgroundColor: theme.COLORS.card, borderWidth: 1, borderColor: theme.COLORS.border },
+  listingTabActive: { backgroundColor: theme.COLORS.tagBackground, borderColor: theme.COLORS.primary },
+  listingTabText: { ...theme.FONTS.caption, color: theme.COLORS.textSecondary, fontWeight: '600' },
+  listingTabTextActive: { color: theme.COLORS.primary },
+  listingList: { gap: theme.SIZES.s },
+  listingCard: { padding: theme.SIZES.m, borderRadius: theme.SIZES.radius, backgroundColor: theme.COLORS.card, borderWidth: 1, borderColor: theme.COLORS.border },
+  listingTopRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: theme.SIZES.s },
+  listingTitle: { flex: 1, ...theme.FONTS.body2, fontWeight: '700', color: theme.COLORS.text },
+  listingStatus: { overflow: 'hidden', paddingHorizontal: 9, paddingVertical: 4, borderRadius: 12, backgroundColor: theme.COLORS.tagBackground, color: theme.COLORS.primary, fontSize: 10, fontWeight: '700' },
+  listingStatusPast: { backgroundColor: '#F1F1ED', color: theme.COLORS.textSecondary },
+  listingMeta: { ...theme.FONTS.caption, color: theme.COLORS.textSecondary, marginTop: 6 },
+  listingBottomRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: theme.SIZES.s },
+  listingQuantity: { ...theme.FONTS.caption, color: theme.COLORS.textSecondary },
+  listingPrice: { ...theme.FONTS.body2, color: theme.COLORS.primary, fontWeight: '700' },
+  listingAllergen: { flexDirection: 'row', alignItems: 'flex-start', gap: 5, marginTop: theme.SIZES.s },
+  listingAllergenText: { flex: 1, ...theme.FONTS.caption, color: theme.COLORS.textSecondary, lineHeight: 17 },
+  listingsEmpty: { alignItems: 'center', gap: theme.SIZES.s, padding: theme.SIZES.l, borderRadius: theme.SIZES.radius, backgroundColor: theme.COLORS.card, borderWidth: 1, borderColor: theme.COLORS.border },
+  listingsEmptyText: { ...theme.FONTS.body2, color: theme.COLORS.textSecondary, textAlign: 'center' },
+  emptyListingsAction: { paddingHorizontal: theme.SIZES.m, paddingVertical: theme.SIZES.s, borderRadius: 18, backgroundColor: theme.COLORS.tagBackground },
+  emptyListingsActionText: { ...theme.FONTS.caption, color: theme.COLORS.primary, fontWeight: '700' },
   searchRow: { flexDirection: 'row', gap: theme.SIZES.s, marginBottom: theme.SIZES.l },
   searchInput: { flex: 1, backgroundColor: theme.COLORS.card, borderRadius: theme.SIZES.radius, paddingHorizontal: theme.SIZES.m, height: 48, borderWidth: 1, borderColor: theme.COLORS.border, ...theme.FONTS.body2 },
   searchBtn: { backgroundColor: theme.COLORS.primary, justifyContent: 'center', alignItems: 'center', paddingHorizontal: theme.SIZES.l, borderRadius: theme.SIZES.radius, minWidth: 90 },
@@ -362,9 +406,6 @@ const styles = StyleSheet.create({
   emptyOrdersBox: { padding: theme.SIZES.m, alignItems: 'center', gap: 6 },
   emptyOrdersTitle: { ...theme.FONTS.body2, fontWeight: '600', color: theme.COLORS.text },
   emptyOrdersDesc: { ...theme.FONTS.caption, color: theme.COLORS.textSecondary, textAlign: 'center', lineHeight: 18 },
-  customerSwitchBtn: { flexDirection: 'row', alignItems: 'center', backgroundColor: theme.COLORS.card, padding: theme.SIZES.m, borderRadius: theme.SIZES.radius, borderWidth: 1, borderColor: theme.COLORS.border, marginTop: theme.SIZES.xl, gap: theme.SIZES.m },
-  customerSwitchTitle: { ...theme.FONTS.body2, fontWeight: '600', color: theme.COLORS.text, marginBottom: 2 },
-  customerSwitchDesc: { ...theme.FONTS.caption, color: theme.COLORS.textSecondary },
 });
 
 export default BusinessDashboardScreen;

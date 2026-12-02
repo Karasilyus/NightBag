@@ -11,6 +11,7 @@ type BagRepository interface {
 	CancelReservation(ctx context.Context, userID, reservationID string) error
 	CompletePickup(ctx context.Context, ownerID, code string) (*Reservation, error)
 	BusinessOverview(ctx context.Context, ownerID string) (*BusinessOverview, error)
+	BusinessListings(ctx context.Context, ownerID string) ([]BusinessListing, error)
 	BusinessReservations(ctx context.Context, ownerID string) ([]Reservation, error)
 	GetUserStats(ctx context.Context, userID string) (*UserStats, error)
 	AddFavorite(ctx context.Context, userID, businessID string) error

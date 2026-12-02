@@ -113,9 +113,12 @@ const BagDetailContent = ({ bag, navigation }: any) => {
       setReportMessage('');
       setReportOpen(false);
       Alert.alert('Şikayetiniz alındı', 'Ekibimiz en kısa sürede inceleyecek.');
-    } catch (error) {
+    } catch (error: any) {
       console.error('Şikayet gönderilemedi:', error);
-      setReportError('Şikayet gönderilemedi. Giriş yaptığınızdan emin olup tekrar deneyin.');
+      setReportError(
+        error.response?.data?.error
+        || 'Şikayet gönderilemedi. Giriş yaptığınızdan emin olup tekrar deneyin.'
+      );
     } finally {
       setIsReporting(false);
     }

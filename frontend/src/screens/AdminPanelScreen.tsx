@@ -41,6 +41,9 @@ const AdminPanelScreen = ({ navigation }: any) => {
   const [businessDraft, setBusinessDraft] = useState<any>(null);
   const [stats, setStats] = useState<any>(null);
   const [statsLoading, setStatsLoading] = useState(false);
+  const [selectedUserIds, setSelectedUserIds] = useState<string[]>([]);
+  const [bulkPasswordConfirmOpen, setBulkPasswordConfirmOpen] = useState(false);
+  const [isSendingBulkPassword, setIsSendingBulkPassword] = useState(false);
 
   const openBusiness = async (item: any) => {
     setSelectedBusiness(item);
@@ -133,6 +136,41 @@ const AdminPanelScreen = ({ navigation }: any) => {
     }
   };
 
+  const updateComplaintStatus = async (complaint: any, status: 'in_review' | 'resolved') => {
+    const note = status === 'in_review'
+      ? 'Şikayet incelemeye alındı.'
+      : 'Şikayet incelendi ve sonuçlandırıldı.';
+    try {
+      await adminService.updateComplaint(complaint.id, status, note);
+      await load();
+    } catch {
+      Alert.alert('Hata', 'Şikayet durumu güncellenemedi.');
+    }
+  };
+
+  const toggleUserSelection = (userId: string) => {
+    setSelectedUserIds((current) =>
+      current.includes(userId)
+        ? current.filter((id) => id !== userId)
+        : [...current, userId]
+    );
+  };
+
+  const sendBulkPasswordChange = async () => {
+    setIsSendingBulkPassword(true);
+    try {
+      await adminService.requirePasswordChangeForUsers(selectedUserIds);
+      setSelectedUserIds([]);
+      setBulkPasswordConfirmOpen(false);
+      await load();
+      Alert.alert('Gönderildi', `${selectedUserIds.length} kullanıcı için zorunlu şifre değişikliği bildirimi oluşturuldu.`);
+    } catch {
+      Alert.alert('Hata', 'Toplu şifre değişikliği bildirimi oluşturulamadı. Kullanıcı listesini yenileyip tekrar deneyin.');
+    } finally {
+      setIsSendingBulkPassword(false);
+    }
+  };
+
   const saveBusiness = async () => {
     if (!selectedBusiness || !businessDraft) return;
     const lat = Number(String(businessDraft.lat).replace(',', '.'));
@@ -162,6 +200,18 @@ const AdminPanelScreen = ({ navigation }: any) => {
   const filteredUsers = users.filter((item) =>
     `${item.full_name} ${item.email}`.toLowerCase().includes(query.toLowerCase())
   );
+  const eligibleFilteredUsers = filteredUsers.filter((user) => user.role !== 'admin');
+  const allVisibleUsersSelected = eligibleFilteredUsers.length > 0
+    && eligibleFilteredUsers.every((user) => selectedUserIds.includes(user.id));
+  const toggleVisibleUserSelection = () => {
+    const visibleIds = eligibleFilteredUsers.map((user) => user.id);
+    setSelectedUserIds((current) => {
+      if (allVisibleUsersSelected) {
+        return current.filter((id) => !visibleIds.includes(id));
+      }
+      return [...new Set([...current, ...visibleIds])];
+    });
+  };
 
   const tabItems: { key: Tab; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
     { key: 'overview', label: 'Genel', icon: 'grid-outline' },
@@ -283,18 +333,88 @@ const AdminPanelScreen = ({ navigation }: any) => {
 
               {tab === 'users' && (
                 <View style={styles.sectionCard}>
+                  <View style={styles.userActionsHint}>
+                    <Ionicons name="key-outline" size={16} color={theme.COLORS.primary} />
+                    <Text style={styles.userActionsHintText}>
+                      Anahtar: kullanıcıya zorunlu şifre yenileme uyarısı gönderir ve mevcut oturumlarını kapatır.
+                    </Text>
+                  </View>
+                  <View style={styles.bulkUserActions}>
+                    <TouchableOpacity
+                      style={styles.selectVisibleButton}
+                      onPress={toggleVisibleUserSelection}
+                      disabled={eligibleFilteredUsers.length === 0}
+                      accessibilityRole="button"
+                      accessibilityLabel={allVisibleUsersSelected ? 'Listelenen kullanıcıların seçimini kaldır' : 'Listelenen kullanıcıları seç'}
+                    >
+                      <Ionicons
+                        name={allVisibleUsersSelected ? 'checkbox' : 'square-outline'}
+                        size={19}
+                        color={theme.COLORS.primary}
+                      />
+                      <Text style={styles.selectVisibleText}>
+                        {allVisibleUsersSelected ? 'Listelenenlerin seçimini kaldır' : 'Listelenen kullanıcıları seç'}
+                      </Text>
+                    </TouchableOpacity>
+                    {selectedUserIds.length > 0 && (
+                      <View style={styles.bulkSelectedRow}>
+                        <Text style={styles.bulkSelectedText}>{selectedUserIds.length} kişi seçildi</Text>
+                        <TouchableOpacity
+                          style={styles.bulkPasswordButton}
+                          onPress={() => setBulkPasswordConfirmOpen(true)}
+                          accessibilityRole="button"
+                        >
+                          <Ionicons name="key-outline" size={16} color="#FFFFFF" />
+                          <Text style={styles.bulkPasswordButtonText}>Toplu şifre yenileme</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={styles.clearSelectionButton}
+                          onPress={() => setSelectedUserIds([])}
+                          accessibilityRole="button"
+                          accessibilityLabel="Seçimi temizle"
+                        >
+                          <Text style={styles.clearSelectionText}>Temizle</Text>
+                        </TouchableOpacity>
+                      </View>
+                    )}
+                  </View>
                   {filteredUsers.map((item) => (
                     <View key={item.id} style={styles.row}>
                       <View style={styles.avatar}><Text style={styles.avatarText}>{item.full_name?.substring(0, 2).toUpperCase()}</Text></View>
+                      {item.role !== 'admin' && (
+                        <TouchableOpacity
+                          style={styles.userSelectButton}
+                          onPress={() => toggleUserSelection(item.id)}
+                          accessibilityRole="checkbox"
+                          accessibilityState={{ checked: selectedUserIds.includes(item.id) }}
+                          accessibilityLabel={`${item.full_name} kullanıcısını toplu işleme dahil et`}
+                        >
+                          <Ionicons
+                            name={selectedUserIds.includes(item.id) ? 'checkbox' : 'square-outline'}
+                            size={21}
+                            color={selectedUserIds.includes(item.id) ? theme.COLORS.primary : theme.COLORS.textSecondary}
+                          />
+                        </TouchableOpacity>
+                      )}
                       <View style={{ flex: 1 }}>
                         <Text style={styles.rowTitle}>{item.full_name}</Text>
                         <Text style={styles.rowMeta}>{item.email} • {item.role === 'business_owner' ? 'Firma' : item.role === 'admin' ? 'Admin' : 'Müşteri'}</Text>
                       </View>
                       <View style={styles.actionRow}>
-                        <TouchableOpacity style={styles.smallButton} onPress={() => forcePassword(item)}>
+                        <TouchableOpacity
+                          style={styles.smallButton}
+                          onPress={() => forcePassword(item)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`${item.full_name} için zorunlu şifre değişikliği iste`}
+                        >
                           <Ionicons name="key-outline" size={16} color={theme.COLORS.primary} />
                         </TouchableOpacity>
-                        <TouchableOpacity style={[styles.smallButton, item.is_banned && styles.dangerButton]} onPress={() => toggleBan(item)}>
+                        <TouchableOpacity
+                          style={[styles.smallButton, item.is_banned && styles.dangerButton]}
+                          onPress={() => toggleBan(item)}
+                          accessibilityRole="button"
+                          accessibilityLabel={item.is_banned ? `${item.full_name} engelini kaldır` : `${item.full_name} kullanıcısını engelle`}
+                        >
                           <Ionicons name={item.is_banned ? 'lock-open-outline' : 'ban-outline'} size={16} color={item.is_banned ? theme.COLORS.success : theme.COLORS.error} />
                         </TouchableOpacity>
                       </View>
@@ -305,26 +425,52 @@ const AdminPanelScreen = ({ navigation }: any) => {
 
               {tab === 'complaints' && (
                 <View style={styles.sectionCard}>
+                  <View style={styles.complaintHelp}>
+                    <Ionicons name="information-circle-outline" size={18} color={theme.COLORS.primary} />
+                    <Text style={styles.complaintHelpText}>
+                      “İncelemeye al” şikayeti takip durumuna taşır; otomatik bir işlem veya kullanıcı bildirimi göndermez.
+                    </Text>
+                  </View>
                   {complaints.length === 0 ? <Text style={styles.emptyText}>Şikayet bulunmuyor.</Text> : complaints.map((item) => (
                     <View key={item.id} style={[styles.row, { alignItems: 'flex-start' }]}>
                       <View style={styles.rowIcon}><Ionicons name="chatbubble-ellipses-outline" size={20} color={theme.COLORS.primary} /></View>
                       <View style={{ flex: 1 }}>
-                        <Text style={styles.rowTitle}>{item.subject}</Text>
-                        <Text style={styles.rowMeta}>{item.reporter_name} • {item.created_at}</Text>
-                        {(item.listing_title || item.business_name) && (
-                          <Text style={styles.complaintTarget}>
-                            {item.listing_title ? `Çanta: ${item.listing_title}` : 'İşletme'}{item.business_name ? ` • ${item.business_name}` : ''}
+                        <View style={styles.complaintHeaderRow}>
+                          <Text style={[styles.rowTitle, styles.complaintSubject]}>{item.subject}</Text>
+                          <Text style={[
+                            styles.statusPill,
+                            item.status === 'in_review' && styles.statusPending,
+                            item.status === 'resolved' && styles.statusResolved,
+                            item.status === 'rejected' && styles.statusRejected,
+                          ]}>
+                            {item.status === 'open' ? 'Yeni' : item.status === 'in_review' ? 'İncelemede' : item.status === 'resolved' ? 'Çözüldü' : 'Reddedildi'}
                           </Text>
-                        )}
+                        </View>
+                        <Text style={styles.rowMeta}>{item.reporter_name} • {item.created_at}</Text>
+                        <View style={styles.complaintTargetCard}>
+                          <View style={styles.complaintTargetRow}>
+                            <Ionicons name="storefront-outline" size={15} color={theme.COLORS.primary} />
+                            <Text style={styles.complaintTargetLabel}>Firma</Text>
+                            <Text style={styles.complaintTargetName}>{item.business_name || 'Genel şikayet'}</Text>
+                          </View>
+                          <View style={styles.complaintTargetRow}>
+                            <Ionicons name="bag-handle-outline" size={15} color={theme.COLORS.primary} />
+                            <Text style={styles.complaintTargetLabel}>Çanta</Text>
+                            <Text style={styles.complaintTargetName}>{item.listing_title || 'Belirtilmemiş'}</Text>
+                          </View>
+                        </View>
                         <Text style={styles.complaintMessage}>{item.message}</Text>
-                        {item.status !== 'resolved' && item.status !== 'rejected' && (
+                        {!!item.admin_note && <Text style={styles.complaintAdminNote}>Son işlem: {item.admin_note}</Text>}
+                        {(item.status === 'open' || item.status === 'in_review') && (
                           <View style={styles.actionRow}>
-                            <TouchableOpacity style={styles.resolveButton} onPress={async () => { await adminService.updateComplaint(item.id, 'resolved', 'Şikayet incelendi ve sonuçlandırıldı.'); await load(); }}>
+                            <TouchableOpacity style={styles.resolveButton} onPress={() => updateComplaintStatus(item, 'resolved')}>
                               <Text style={styles.resolveText}>Çözüldü</Text>
                             </TouchableOpacity>
-                            <TouchableOpacity style={styles.reviewButton} onPress={async () => { await adminService.updateComplaint(item.id, 'in_review', 'Şikayet inceleme aşamasında.'); await load(); }}>
-                              <Text style={styles.reviewText}>İncelemede</Text>
-                            </TouchableOpacity>
+                            {item.status === 'open' && (
+                              <TouchableOpacity style={styles.reviewButton} onPress={() => updateComplaintStatus(item, 'in_review')}>
+                                <Text style={styles.reviewText}>İncelemeye al</Text>
+                              </TouchableOpacity>
+                            )}
                           </View>
                         )}
                       </View>
@@ -336,6 +482,39 @@ const AdminPanelScreen = ({ navigation }: any) => {
           )}
         </View>
       </View>
+
+      <Modal
+        visible={bulkPasswordConfirmOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setBulkPasswordConfirmOpen(false)}
+      >
+        <Pressable style={styles.modalBackdrop} onPress={() => setBulkPasswordConfirmOpen(false)}>
+          <Pressable style={styles.modalCard} onPress={(event) => event.stopPropagation()}>
+            <Text style={styles.modalTitle}>Toplu şifre yenileme</Text>
+            <Text style={styles.modalMeta}>
+              {selectedUserIds.length} kullanıcıya zorunlu şifre değişikliği bildirimi gönderilecek.
+              Kullanıcıların mevcut oturumları kapatılacak. Yönetici hesapları toplu işleme dahil edilmez.
+            </Text>
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={styles.reviewButton}
+                onPress={() => setBulkPasswordConfirmOpen(false)}
+                disabled={isSendingBulkPassword}
+              >
+                <Text style={styles.reviewText}>Vazgeç</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.approveButton}
+                onPress={sendBulkPasswordChange}
+                disabled={isSendingBulkPassword}
+              >
+                <Text style={styles.approveText}>{isSendingBulkPassword ? 'Gönderiliyor...' : 'Onayla ve gönder'}</Text>
+              </TouchableOpacity>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
 
       <Modal visible={selectedBusiness !== null} transparent animationType="fade" onRequestClose={closeBusiness}>
         <Pressable style={styles.modalBackdrop} onPress={closeBusiness}>
@@ -475,6 +654,7 @@ const styles = StyleSheet.create({
   statusPill: { color: theme.COLORS.primary, backgroundColor: '#EDF3EA', paddingHorizontal: 9, paddingVertical: 5, borderRadius: 12, overflow: 'hidden', fontSize: 11, fontWeight: '700' },
   statusPending: { color: '#8A5B12', backgroundColor: '#FFF1CF' },
   statusRejected: { color: theme.COLORS.error, backgroundColor: '#FDEAE7' },
+  statusResolved: { color: theme.COLORS.primary, backgroundColor: '#E4F2E6' },
   inlineStats: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 },
   inlineStat: { fontSize: 11, color: theme.COLORS.textSecondary },
   avatar: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#E8EFE6', alignItems: 'center', justifyContent: 'center' },
@@ -482,14 +662,34 @@ const styles = StyleSheet.create({
   actionRow: { flexDirection: 'row', gap: 6 },
   smallButton: { width: 38, height: 38, borderRadius: 10, borderWidth: 1, borderColor: '#DEE4DA', alignItems: 'center', justifyContent: 'center' },
   dangerButton: { backgroundColor: '#FFF2EF', borderColor: '#F5C9C3' },
+  complaintHelp: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, padding: 12, backgroundColor: '#F3F6F0', borderBottomWidth: 1, borderBottomColor: '#EEF0EA' },
+  complaintHelpText: { flex: 1, fontSize: 12, lineHeight: 17, color: theme.COLORS.textSecondary },
+  complaintHeaderRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 },
+  complaintSubject: { flex: 1 },
   complaintMessage: { marginTop: 8, fontSize: 13, color: theme.COLORS.text, lineHeight: 19 },
+  complaintAdminNote: { marginTop: 6, fontSize: 12, color: theme.COLORS.textSecondary, lineHeight: 17 },
   resolveButton: { backgroundColor: theme.COLORS.primary, borderRadius: 10, paddingHorizontal: 10, height: 36, justifyContent: 'center', marginTop: 10 },
   resolveText: { color: '#fff', fontWeight: '700', fontSize: 12 },
   reviewButton: { borderWidth: 1, borderColor: theme.COLORS.border, borderRadius: 10, paddingHorizontal: 10, height: 36, justifyContent: 'center', marginTop: 10 },
   reviewText: { color: theme.COLORS.primary, fontWeight: '700', fontSize: 12 },
   modalBackdrop: { flex: 1, backgroundColor: 'rgba(24,38,29,0.38)', alignItems: 'center', justifyContent: 'center', padding: 16 },
   modalCard: { width: '100%', maxWidth: 480, maxHeight: '90%', backgroundColor: '#FFFFFF', borderRadius: 18, padding: 20 },
-  complaintTarget: { marginTop: 4, fontSize: 12, fontWeight: '700', color: theme.COLORS.primary },
+  userActionsHint: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, backgroundColor: '#F3F6F0', borderBottomWidth: 1, borderBottomColor: '#EEF0EA' },
+  userActionsHintText: { flex: 1, fontSize: 12, lineHeight: 17, color: theme.COLORS.textSecondary },
+  bulkUserActions: { padding: 12, gap: 10, borderBottomWidth: 1, borderBottomColor: '#EEF0EA' },
+  selectVisibleButton: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  selectVisibleText: { color: theme.COLORS.primary, fontSize: 12, fontWeight: '700' },
+  bulkSelectedRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  bulkSelectedText: { color: theme.COLORS.text, fontSize: 12, fontWeight: '700' },
+  bulkPasswordButton: { minHeight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 12, borderRadius: 10, backgroundColor: theme.COLORS.primary },
+  bulkPasswordButtonText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
+  clearSelectionButton: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 8 },
+  clearSelectionText: { color: theme.COLORS.textSecondary, fontSize: 12, fontWeight: '700' },
+  userSelectButton: { width: 30, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  complaintTargetCard: { marginTop: 10, padding: 10, gap: 7, borderRadius: 10, backgroundColor: '#F3F6F0' },
+  complaintTargetRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  complaintTargetLabel: { width: 44, fontSize: 11, fontWeight: '700', color: theme.COLORS.textSecondary },
+  complaintTargetName: { flex: 1, fontSize: 12, fontWeight: '700', color: theme.COLORS.text },
   fieldLabel: { marginTop: 12, fontSize: 12, fontWeight: '700', color: theme.COLORS.textSecondary },
   chipRow: { flexDirection: 'row', gap: 8, marginTop: 8 },
   chip: { minHeight: 40, paddingHorizontal: 16, borderRadius: 20, borderWidth: 1, borderColor: theme.COLORS.border, alignItems: 'center', justifyContent: 'center' },

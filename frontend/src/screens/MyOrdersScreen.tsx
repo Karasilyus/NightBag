@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, SafeAreaView, ScrollView, TouchableOpacity, Image, ActivityIndicator, Modal, Pressable, Platform, useWindowDimensions, Alert } from 'react-native';
+import { View, Text, StyleSheet, SafeAreaView, ScrollView, TouchableOpacity, Image, ActivityIndicator, Modal, Pressable, Platform, useWindowDimensions, Alert, TextInput } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import theme from '../constants/theme';
 import { reservationService } from '../services/reservation.service';
 import { notificationsService } from '../services/notifications.service';
+import { adminService } from '../services/admin.service';
 import PickupCodeQrCard from '../components/PickupCodeQrCard';
 
 const MyOrdersScreen = () => {
@@ -20,6 +21,11 @@ const MyOrdersScreen = () => {
   const [reservationToCancel, setReservationToCancel] = useState<any>(null);
   const [isCancelling, setIsCancelling] = useState(false);
   const [cancellationError, setCancellationError] = useState('');
+  const [reservationToReport, setReservationToReport] = useState<any>(null);
+  const [reportTarget, setReportTarget] = useState<'bag' | 'business'>('bag');
+  const [reportMessage, setReportMessage] = useState('');
+  const [reportError, setReportError] = useState('');
+  const [isReporting, setIsReporting] = useState(false);
 
   useEffect(() => {
     let isCancelled = false;
@@ -72,6 +78,37 @@ const MyOrdersScreen = () => {
       );
     } finally {
       setIsCancelling(false);
+    }
+  };
+
+  const submitComplaint = async () => {
+    const message = reportMessage.trim();
+    if (message.length < 10) {
+      setReportError('Lütfen şikayetinizi en az 10 karakterle açıklayın.');
+      return;
+    }
+    if (!reservationToReport?.listingId) {
+      setReportError('Çanta bilgisi bulunamadığı için şikayet gönderilemedi.');
+      return;
+    }
+
+    setIsReporting(true);
+    setReportError('');
+    try {
+      const subject = reportTarget === 'bag'
+        ? `Çanta şikayeti: ${reservationToReport.bagTitle}`
+        : `İşletme şikayeti: ${reservationToReport.businessName}`;
+      await adminService.createComplaint(subject, message, {
+        listingId: reservationToReport.listingId,
+      });
+      setReservationToReport(null);
+      setReportMessage('');
+      Alert.alert('Şikayetiniz alındı', 'Ekibimiz en kısa sürede inceleyecek.');
+    } catch (error: any) {
+      console.error('Geçmiş çanta şikayeti gönderilemedi:', error);
+      setReportError(error.response?.data?.error || 'Şikayet gönderilemedi. Lütfen bağlantını kontrol edip tekrar dene.');
+    } finally {
+      setIsReporting(false);
     }
   };
 
@@ -164,6 +201,22 @@ const MyOrdersScreen = () => {
                         <Text style={styles.ratingText}>Puan verildi ({item.rating})</Text>
                       </View>
                     )}
+                    {item.rawStatus === 'picked_up' && (
+                      <TouchableOpacity
+                        style={styles.reportButton}
+                        onPress={() => {
+                          setReportTarget('bag');
+                          setReportMessage('');
+                          setReportError('');
+                          setReservationToReport(item);
+                        }}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${item.bagTitle} çantasını veya ${item.businessName} işletmesini şikayet et`}
+                      >
+                        <Ionicons name="flag-outline" size={15} color={theme.COLORS.error} />
+                        <Text style={styles.reportButtonText}>Çantayı veya firmayı şikayet et</Text>
+                      </TouchableOpacity>
+                    )}
                   </View>
                 </View>
               );
@@ -215,6 +268,60 @@ const MyOrdersScreen = () => {
                 disabled={isCancelling}
               >
                 <Text style={styles.cancelConfirmText}>{isCancelling ? 'İptal ediliyor...' : 'İptal et'}</Text>
+              </TouchableOpacity>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      <Modal visible={reservationToReport !== null} transparent animationType="fade" onRequestClose={() => setReservationToReport(null)}>
+        <Pressable style={styles.modalBackdrop} onPress={() => setReservationToReport(null)}>
+          <Pressable style={styles.reportModal} onPress={(event) => event.stopPropagation()}>
+            <Text style={styles.modalTitle}>Şikayet et</Text>
+            <Text style={styles.reportIntro}>
+              {reservationToReport?.bagTitle} · {reservationToReport?.businessName}
+            </Text>
+            <View style={styles.reportTargets}>
+              {([
+                ['bag', 'Çanta hakkında'],
+                ['business', 'Firma hakkında'],
+              ] as const).map(([target, label]) => (
+                <TouchableOpacity
+                  key={target}
+                  style={[styles.reportTargetButton, reportTarget === target && styles.reportTargetButtonActive]}
+                  onPress={() => setReportTarget(target)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: reportTarget === target }}
+                >
+                  <Text style={[styles.reportTargetText, reportTarget === target && styles.reportTargetTextActive]}>{label}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <TextInput
+              style={styles.reportInput}
+              value={reportMessage}
+              onChangeText={setReportMessage}
+              placeholder="Yaşadığınız durumu açıklayın"
+              placeholderTextColor={theme.COLORS.textSecondary}
+              multiline
+              maxLength={1000}
+              accessibilityLabel="Şikayet açıklaması"
+            />
+            {!!reportError && <Text style={styles.reportError}>{reportError}</Text>}
+            <View style={styles.cancelActions}>
+              <TouchableOpacity
+                style={styles.cancelKeepButton}
+                onPress={() => setReservationToReport(null)}
+                disabled={isReporting}
+              >
+                <Text style={styles.cancelKeepText}>Vazgeç</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.reportSubmitButton}
+                onPress={submitComplaint}
+                disabled={isReporting}
+              >
+                <Text style={styles.cancelConfirmText}>{isReporting ? 'Gönderiliyor...' : 'Gönder'}</Text>
               </TouchableOpacity>
             </View>
           </Pressable>
@@ -278,6 +385,18 @@ const styles = StyleSheet.create({
   pastInfo: { flex: 1, marginLeft: theme.SIZES.m },
   pastRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 2 },
   pastPrice: { ...theme.FONTS.body2, fontWeight: '600', color: theme.COLORS.text },
+  reportButton: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40, marginTop: 6 },
+  reportButtonText: { ...theme.FONTS.caption, color: theme.COLORS.error, fontWeight: '600' },
+  reportModal: { alignSelf: 'center', width: '100%', maxWidth: 420, padding: theme.SIZES.l, backgroundColor: theme.COLORS.card, borderRadius: theme.SIZES.cardRadius },
+  reportIntro: { ...theme.FONTS.caption, color: theme.COLORS.textSecondary, marginBottom: theme.SIZES.s },
+  reportTargets: { flexDirection: 'row', gap: theme.SIZES.s },
+  reportTargetButton: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: theme.COLORS.border, borderRadius: theme.SIZES.buttonRadius },
+  reportTargetButtonActive: { backgroundColor: theme.COLORS.primary, borderColor: theme.COLORS.primary },
+  reportTargetText: { ...theme.FONTS.caption, fontWeight: '600', color: theme.COLORS.text },
+  reportTargetTextActive: { color: theme.COLORS.card },
+  reportInput: { minHeight: 110, textAlignVertical: 'top', marginTop: theme.SIZES.m, padding: theme.SIZES.s, borderWidth: 1, borderColor: theme.COLORS.border, borderRadius: theme.SIZES.buttonRadius, color: theme.COLORS.text },
+  reportError: { ...theme.FONTS.caption, color: theme.COLORS.error, marginTop: theme.SIZES.xs },
+  reportSubmitButton: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.COLORS.primary, borderRadius: theme.SIZES.buttonRadius },
   ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 },
   ratingText: { ...theme.FONTS.caption, color: theme.COLORS.textSecondary },
 });

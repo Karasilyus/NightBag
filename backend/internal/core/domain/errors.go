@@ -4,6 +4,7 @@ import "errors"
 
 var (
 	ErrInvalidInput        = errors.New("geçersiz istek")
+	ErrComplaintPickupRequired = errors.New("şikayet göndermek için çantayı teslim almış olmalısınız")
 	ErrNotFound            = errors.New("çanta ilanı bulunamadı")
 	ErrReservationNotFound = errors.New("rezervasyon bulunamadı")
 	ErrUserNotFound        = errors.New("kullanıcı bulunamadı")

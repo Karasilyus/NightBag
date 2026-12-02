@@ -12,6 +12,8 @@ export const adminService = {
     apiClient.patch(`/admin/users/${id}/ban`, { banned }),
   requirePasswordChange: (id: string, message?: string) =>
     apiClient.post(`/admin/users/${id}/password-change`, { message }),
+  requirePasswordChangeForUsers: (userIds: string[], message?: string) =>
+    apiClient.post('/admin/users/password-change', { user_ids: userIds, message }),
   getComplaints: () => apiClient.get('/admin/complaints'),
   updateComplaint: (id: string, status: string, note = '') =>
     apiClient.patch(`/admin/complaints/${id}`, { status, note }),

@@ -27,6 +27,7 @@ const CreateBagScreen = ({ route, navigation }: any) => {
   const [pickupEnd, setPickupEnd] = useState('21:00');
   const [pickupDayOffset, setPickupDayOffset] = useState(0);
   const [description, setDescription] = useState('Günün taze lezzetlerinden oluşan sürpriz seçki.');
+  const [allergenNote, setAllergenNote] = useState('');
   const [isPublishing, setIsPublishing] = useState(false);
   const [approvalStatus, setApprovalStatus] = useState<'pending' | 'approved' | 'rejected' | undefined>();
   const parsedOriginalPrice = parseFloat(originalPrice.replace(',', '.')) || 0;
@@ -135,6 +136,7 @@ const CreateBagScreen = ({ route, navigation }: any) => {
         title: `${activeCategory} sürpriz çantası`,
         category: categoryToApi(activeCategory),
         description: description.trim(),
+        allergenNote: allergenNote.trim(),
         originalValue: origVal,
         price: prVal,
         quantity: bagCount,
@@ -334,6 +336,22 @@ const CreateBagScreen = ({ route, navigation }: any) => {
               accessibilityLabel="Çanta açıklaması"
             />
             <Text style={styles.characterCount}>{description.length}/140</Text>
+            <View style={styles.cardDivider} />
+            <Text style={styles.inputLabel}>ALERJEN BİLGİSİ (İSTEĞE BAĞLI)</Text>
+            <TextInput
+              style={styles.descriptionInput}
+              value={allergenNote}
+              onChangeText={setAllergenNote}
+              placeholder="Örn. gluten, süt ürünü veya kuruyemiş içerebilir"
+              placeholderTextColor={theme.COLORS.textSecondary}
+              multiline
+              maxLength={200}
+              textAlignVertical="top"
+              accessibilityLabel="Çanta alerjen bilgisi"
+            />
+            <Text style={styles.fieldDescription}>
+              Bilinen alerjenleri belirtin; bilgi müşterilere çanta detayında gösterilir.
+            </Text>
           </View>
 
           <View style={styles.sectionHeading}>
