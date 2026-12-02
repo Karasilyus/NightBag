@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { apiClient } from './api';
+import { apiClient, resolveMediaUrl } from './api';
+import type * as ImagePicker from 'expo-image-picker';
 
 export interface CustomerProfileDetails {
   fullName: string;
@@ -32,7 +33,6 @@ interface BusinessResponse {
   description?: string;
 }
 
-const BUSINESS_PROFILE_KEY = 'businessProfile:';
 const categoryToApi: Record<string, string> = {
   'Fırın': 'firin',
   'Kafe': 'kafe',
@@ -44,17 +44,6 @@ const categoryFromApi: Record<string, string> = {
   kafe: 'Kafe',
   tatli: 'Tatlı',
   yemek: 'Yemek',
-};
-
-const readStoredBusinessImage = async (businessId: string): Promise<string | null> => {
-  const stored = await AsyncStorage.getItem(`${BUSINESS_PROFILE_KEY}${businessId}`);
-  if (!stored) return null;
-  const parsed: unknown = JSON.parse(stored);
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    throw new Error('İşletme profili geçersiz.');
-  }
-  const imageUri = 'imageUri' in parsed ? parsed.imageUri : null;
-  return typeof imageUri === 'string' ? imageUri : null;
 };
 
 export const profileService = {
@@ -88,13 +77,12 @@ export const profileService = {
     }
   },
 
-  getBusinessDetails: async (businessId: string, fallbackName: string): Promise<BusinessProfileDetails> => {
+  getBusinessDetails: async (_businessId: string, fallbackName: string): Promise<BusinessProfileDetails> => {
     const response = await apiClient.get<BusinessResponse>('/business/me');
     const business = response.data;
     if (!business?.id || !business.name) {
       throw new Error('İşletme profili yanıtı geçersiz.');
     }
-    const localImageUri = await readStoredBusinessImage(businessId);
     return {
       name: business.name || fallbackName,
       category: categoryFromApi[business.category] || 'Fırın',
@@ -103,16 +91,39 @@ export const profileService = {
       phone: business.phone || '',
       latitude: Number.isFinite(business.lat) ? business.lat : null,
       longitude: Number.isFinite(business.lon) ? business.lon : null,
-      imageUri: localImageUri || business.photo_url || null,
+      imageUri: resolveMediaUrl(business.photo_url),
       photoUrl: business.photo_url || null,
       description: business.description || '',
     };
   },
 
-  saveBusinessDetails: async (businessId: string, details: BusinessProfileDetails): Promise<void> => {
-    const remotePhotoUrl = details.imageUri?.startsWith('https://')
-      ? details.imageUri
-      : details.photoUrl;
+  saveBusinessDetails: async (
+    _businessId: string,
+    details: BusinessProfileDetails,
+    selectedImage?: ImagePicker.ImagePickerAsset | null,
+  ): Promise<void> => {
+    let remotePhotoUrl = details.photoUrl;
+    if (selectedImage) {
+      const formData = new FormData();
+      if (selectedImage.file) {
+        formData.append('file', selectedImage.file);
+      } else {
+        const uploadFile = {
+          uri: selectedImage.uri,
+          name: 'business-photo.jpg',
+          type: selectedImage.mimeType || 'image/jpeg',
+        };
+        formData.append('file', uploadFile as unknown as Blob);
+      }
+      const response = await apiClient.post<{ photo_url: string }>('/business/me/photo', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      if (typeof response.data.photo_url !== 'string' || !response.data.photo_url.startsWith('/uploads/')) {
+        throw new Error('İşletme fotoğrafı yükleme yanıtı geçersiz.');
+      }
+      remotePhotoUrl = response.data.photo_url;
+    }
+
     await apiClient.put('/business/me', {
       name: details.name,
       category: categoryToApi[details.category] || details.category,
@@ -124,8 +135,5 @@ export const profileService = {
       lon: details.longitude,
       photo_url: remotePhotoUrl,
     });
-    await AsyncStorage.setItem(`${BUSINESS_PROFILE_KEY}${businessId}`, JSON.stringify({
-      imageUri: details.imageUri,
-    }));
   },
 };

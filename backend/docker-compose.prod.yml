@@ -42,6 +42,7 @@ services:
       APP_ENV: production
       CORS_ORIGIN: "https://${DOMAIN:?Set DOMAIN in .env.production}"
       AUTH_SECRET: "${AUTH_SECRET:?Set AUTH_SECRET in .env.production}"
+      UPLOAD_DIR: /data/uploads
       EXPO_ACCESS_TOKEN: "${EXPO_ACCESS_TOKEN:-}"
       IYZICO_API_KEY: "${IYZICO_API_KEY:-}"
       IYZICO_SECRET_KEY: "${IYZICO_SECRET_KEY:-}"
@@ -53,6 +54,8 @@ services:
       timeout: 3s
       retries: 12
       start_period: 5s
+    volumes:
+      - uploads:/data/uploads
 
   frontend:
     image: nightbag-frontend-production
@@ -91,5 +94,6 @@ services:
 
 volumes:
   pgdata:
+  uploads:
   caddy_data:
   caddy_config:

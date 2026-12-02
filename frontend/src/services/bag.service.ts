@@ -1,4 +1,4 @@
-import { apiClient } from './api';
+import { apiClient, resolveMediaUrl } from './api';
 
 // Backend'den dönen Listing tipini frontend'in beklediği formata dönüştürür.
 export const mapListingToBag = (listing: any) => ({
@@ -14,7 +14,7 @@ export const mapListingToBag = (listing: any) => ({
   timeInfo: `${listing.pickup_date} ${listing.pickup_start}-${listing.pickup_end}`,
   price: listing.price,
   originalPrice: listing.original_value,
-  imageUrl: listing.photo_url || 'https://images.unsplash.com/photo-1509440159596-0249088772ff?q=80&w=1000&auto=format&fit=crop',
+  imageUrl: resolveMediaUrl(listing.photo_url) || 'https://images.unsplash.com/photo-1509440159596-0249088772ff?q=80&w=1000&auto=format&fit=crop',
   remainingBags: listing.quantity_remaining,
   coordinate: { latitude: listing.lat, longitude: listing.lon },
   // Ham veri (detay ekranında kullanılabilir)

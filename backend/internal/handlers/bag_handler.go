@@ -1,10 +1,19 @@
 package handlers
 
 import (
+	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"image"
+	_ "image/jpeg"
+	_ "image/png"
+	"io"
 	"log"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"time"
 
@@ -17,6 +26,7 @@ type BagHandler struct {
 	authSvc                *services.AuthService
 	paymentSvc             *services.PaymentService
 	notificationDispatcher *services.NotificationDispatcher
+	uploadDir              string
 	loginLim               *loginLimiter
 	authIPLim              *loginLimiter
 	registerIPLim          *loginLimiter
@@ -28,11 +38,16 @@ func NewBagHandler(
 	paymentSvc *services.PaymentService,
 	notificationDispatcher *services.NotificationDispatcher,
 ) *BagHandler {
+	uploadDir := os.Getenv("UPLOAD_DIR")
+	if uploadDir == "" {
+		uploadDir = "./uploads"
+	}
 	return &BagHandler{
 		svc:                    svc,
 		authSvc:                authSvc,
 		paymentSvc:             paymentSvc,
 		notificationDispatcher: notificationDispatcher,
+		uploadDir:              uploadDir,
 		loginLim:               newDefaultLoginLimiter(),
 		authIPLim:              newLoginLimiter(60, 15*time.Minute),
 		registerIPLim:          newLoginLimiter(5, time.Hour),
@@ -74,8 +89,10 @@ func (h *BagHandler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/business/overview", h.auth(h.overview))
 	mux.HandleFunc("GET /api/v1/business/me", h.auth(h.myBusiness))
 	mux.HandleFunc("PUT /api/v1/business/me", h.auth(h.updateMyBusiness))
+	mux.HandleFunc("POST /api/v1/business/me/photo", h.auth(h.uploadBusinessPhoto))
 	mux.HandleFunc("GET /api/v1/business/reservations", h.auth(h.businessReservations))
 	mux.HandleFunc("POST /api/v1/business/pickups", h.auth(h.completePickup))
+	mux.Handle("GET /uploads/", http.StripPrefix("/uploads/", http.FileServer(http.Dir(h.uploadDir))))
 }
 
 func (h *BagHandler) auth(next func(http.ResponseWriter, *http.Request, string)) http.HandlerFunc {
@@ -549,6 +566,87 @@ func (h *BagHandler) updateMyBusiness(w http.ResponseWriter, r *http.Request, ow
 		return
 	}
 	writeJSON(w, http.StatusOK, updated)
+}
+
+const (
+	maxBusinessPhotoBytes  = 5 << 20
+	maxBusinessPhotoPixels = 20_000_000
+)
+
+func (h *BagHandler) uploadBusinessPhoto(w http.ResponseWriter, r *http.Request, ownerID string) {
+	if _, err := h.authSvc.MyBusiness(r.Context(), ownerID); err != nil {
+		writeError(w, err)
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, maxBusinessPhotoBytes+(1<<20))
+	if err := r.ParseMultipartForm(1 << 20); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "görsel en fazla 5 MB olabilir"})
+		} else {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "geçerli bir görsel dosyası gerekli"})
+		}
+		return
+	}
+	if r.MultipartForm != nil {
+		defer r.MultipartForm.RemoveAll()
+	}
+
+	file, _, err := r.FormFile("file")
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "görsel dosyası gerekli"})
+		return
+	}
+	defer file.Close()
+
+	data, err := io.ReadAll(io.LimitReader(file, maxBusinessPhotoBytes+1))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "görsel okunamadı"})
+		return
+	}
+	if len(data) > maxBusinessPhotoBytes {
+		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "görsel en fazla 5 MB olabilir"})
+		return
+	}
+
+	config, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || config.Width < 1 || config.Height < 1 ||
+		int64(config.Width)*int64(config.Height) > maxBusinessPhotoPixels {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "geçerli ve uygun boyutta bir görsel yükleyin"})
+		return
+	}
+	extension := ""
+	switch format {
+	case "jpeg":
+		extension = ".jpg"
+	case "png":
+		extension = ".png"
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "yalnızca JPEG veya PNG görseller destekleniyor"})
+		return
+	}
+
+	if err := os.MkdirAll(h.uploadDir, 0755); err != nil {
+		log.Printf("business photo directory: %v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "görsel sunucuya kaydedilemedi"})
+		return
+	}
+	randomName := make([]byte, 16)
+	if _, err := rand.Read(randomName); err != nil {
+		log.Printf("business photo filename: %v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "görsel sunucuya kaydedilemedi"})
+		return
+	}
+	filename := hex.EncodeToString(randomName) + extension
+	destination := filepath.Join(h.uploadDir, filename)
+	if err := os.WriteFile(destination, data, 0644); err != nil {
+		log.Printf("business photo write: %v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "görsel sunucuya kaydedilemedi"})
+		return
+	}
+
+	writeJSON(w, http.StatusCreated, map[string]string{"photo_url": "/uploads/" + filename})
 }
 
 func (h *BagHandler) changePassword(w http.ResponseWriter, r *http.Request, userID string) {

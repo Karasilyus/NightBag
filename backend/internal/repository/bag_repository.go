@@ -44,7 +44,7 @@ func listingSelect(distanceExpr string) string {
         COALESCE(l.description, ''), l.content_tags, l.allergen_note,
         l.original_value::float8, l.price::float8, l.quantity_total, l.quantity_remaining,
         to_char(l.pickup_date, 'YYYY-MM-DD'), to_char(l.pickup_start, 'HH24:MI'), to_char(l.pickup_end, 'HH24:MI'),
-        l.photo_url, l.status::text, ST_X(b.geom)::float8, ST_Y(b.geom)::float8, ` + distanceExpr + `,
+        COALESCE(l.photo_url, b.photo_url), l.status::text, ST_X(b.geom)::float8, ST_Y(b.geom)::float8, ` + distanceExpr + `,
         b.rating::float8, b.review_count::int
     FROM bag_listings l JOIN businesses b ON b.id = l.business_id `
 }
@@ -430,7 +430,7 @@ func (r *BagRepository) BusinessOverview(ctx context.Context, ownerID string) (*
                COALESCE(SUM(l.quantity_total - l.quantity_remaining), 0)::int,
                COALESCE(SUM(l.quantity_remaining), 0)::int,
                (ARRAY_AGG(l.title ORDER BY l.created_at DESC))[1],
-               (ARRAY_AGG(l.photo_url ORDER BY l.created_at DESC))[1]
+               (ARRAY_AGG(COALESCE(l.photo_url, b.photo_url) ORDER BY l.created_at DESC))[1]
         FROM bag_listings l
         JOIN businesses b ON b.id = l.business_id
         WHERE b.owner_id = $1 AND l.status <> 'draft'

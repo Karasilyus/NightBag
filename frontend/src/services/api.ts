@@ -22,6 +22,15 @@ export const apiClient = axios.create({
   timeout: 15000,
 });
 
+export const resolveMediaUrl = (url?: string | null): string | null => {
+  if (!url) return null;
+  if (/^(https?:|data:|file:|blob:)/i.test(url)) return url;
+  if (!url.startsWith('/')) return url;
+
+  const apiOrigin = apiClient.defaults.baseURL?.replace(/\/api\/v1\/?$/, '').replace(/\/+$/, '');
+  return apiOrigin ? `${apiOrigin}${url}` : url;
+};
+
 // Add the authenticated user's bearer token when one is available.
 apiClient.interceptors.request.use(
   async (config) => {

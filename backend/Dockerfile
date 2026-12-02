@@ -7,6 +7,7 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/api ./cmd/api
 
 FROM alpine:3.20
 RUN addgroup -S app && adduser -S -G app app
+RUN mkdir -p /data/uploads && chown -R app:app /data
 COPY --from=build /out/api /api
 USER app
 EXPOSE 8080

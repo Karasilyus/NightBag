@@ -113,16 +113,18 @@ recovery still requires a verified email delivery flow and is not available.
 
 Customer profile details, business details, discovery preferences, favorites,
 reservations, and business listings are stored through the backend API.
-Business profile photos selected from the device are local-only; use an HTTPS
-photo URL in a listing until image upload/storage is configured. Checkout
-supports pickup reservations and iyzico Checkout Form sandbox/production
-payments. For online payments, set `IYZICO_API_KEY`, `IYZICO_SECRET_KEY`,
-`IYZICO_BASE_URL`, and `IYZICO_CALLBACK_URL` on the API service. The callback
-is processed on the server and the client never collects or submits card data.
-Eligible online reservations can be cancelled until the pickup window ends;
-the cancellation completes only after iyzico confirms a full refund. If the
-provider response is ambiguous, the reservation remains active and the refund
-must be reconciled before another cancellation attempt.
+Business profile photos are uploaded as JPEG or PNG images up to 5 MB. Published
+surprise bags use their listing photo when available, otherwise they display the
+business profile photo. Uploaded files are served from `/uploads/` and persisted
+in the `uploads` Docker volume (`UPLOAD_DIR` defaults to `./uploads` when running
+the API directly). Checkout supports pickup reservations and iyzico Checkout
+Form sandbox/production payments. For online payments, set `IYZICO_API_KEY`,
+`IYZICO_SECRET_KEY`, `IYZICO_BASE_URL`, and `IYZICO_CALLBACK_URL` on the API
+service. The callback is processed on the server and the client never collects
+or submits card data. Eligible online reservations can be cancelled until the
+pickup window ends; the cancellation completes only after iyzico confirms a
+full refund. If the provider response is ambiguous, the reservation remains
+active and the refund must be reconciled before another cancellation attempt.
 
 The registration and order information screens are explicitly labelled drafts,
 not KVKK consent records or legally approved notices. The draft acknowledgement

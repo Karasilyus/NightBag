@@ -13,6 +13,7 @@ import {
   View,
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
+import { isAxiosError } from 'axios';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import theme from '../constants/theme';
@@ -43,6 +44,7 @@ const BusinessProfileScreen = ({ navigation, route }: any) => {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [isPickingImage, setIsPickingImage] = useState(false);
+  const [selectedImage, setSelectedImage] = useState<ImagePicker.ImagePickerAsset | null>(null);
   const [loadError, setLoadError] = useState('');
   const [saveError, setSaveError] = useState('');
   const isScreenActive = useRef(false);
@@ -94,6 +96,7 @@ const BusinessProfileScreen = ({ navigation, route }: any) => {
         quality: 0.8,
       });
       if (!result.canceled && result.assets[0]?.uri) {
+        setSelectedImage(result.assets[0]);
         setDetails((current) => ({ ...current, imageUri: result.assets[0].uri }));
       }
     } catch (error) {
@@ -132,12 +135,15 @@ const BusinessProfileScreen = ({ navigation, route }: any) => {
         district: details.district.trim(),
         phone: details.phone.trim(),
       };
-      await profileService.saveBusinessDetails(businessId, nextDetails);
+      await profileService.saveBusinessDetails(businessId, nextDetails, selectedImage);
       setDetails(nextDetails);
       navigation.goBack();
     } catch (error) {
       console.error('İşletme profili kaydedilemedi:', error);
-      setSaveError('İşletme profili sunucuya kaydedilemedi. Bağlantını kontrol edip tekrar dene.');
+      const serverMessage = isAxiosError<{ error?: string }>(error)
+        ? error.response?.data?.error
+        : undefined;
+      setSaveError(serverMessage || 'İşletme profili sunucuya kaydedilemedi. Bağlantını kontrol edip tekrar dene.');
     } finally {
       setIsSaving(false);
     }
@@ -175,7 +181,7 @@ const BusinessProfileScreen = ({ navigation, route }: any) => {
         <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
           <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
             <Text style={styles.intro}>
-              İşletme bilgilerin hesabınla eşitlenir. Seçtiğin fotoğraf şimdilik yalnızca bu cihazda görünür.
+              İşletme bilgilerin hesabınla eşitlenir. İşletme fotoğrafın sürpriz çanta kartlarında da gösterilir.
             </Text>
 
             <View style={styles.photoSection}>
@@ -197,7 +203,7 @@ const BusinessProfileScreen = ({ navigation, route }: any) => {
                   ? <ActivityIndicator color={theme.COLORS.primary} />
                   : <><Ionicons name="image-outline" size={18} color={theme.COLORS.primary} /><Text style={styles.photoButtonText}>Fotoğraf seç</Text></>}
               </TouchableOpacity>
-              <Text style={styles.photoHint}>Kare fotoğraf bu cihazda saklanır.</Text>
+              <Text style={styles.photoHint}>JPEG veya PNG, en fazla 5 MB.</Text>
             </View>
 
             <Text style={styles.label}>İşletme adı</Text>

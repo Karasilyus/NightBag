@@ -32,8 +32,9 @@ const (
 var dummyHash, _ = hashPassword("dummy-password-for-timing")
 
 var (
-	emailPattern = regexp.MustCompile(`^[^@\s]+@[^@\s]+\.[^@\s]+$`)
-	b64          = base64.RawURLEncoding
+	emailPattern         = regexp.MustCompile(`^[^@\s]+@[^@\s]+\.[^@\s]+$`)
+	uploadedPhotoPattern = regexp.MustCompile(`^/uploads/[0-9a-f]{32}\.(jpg|png)$`)
+	b64                  = base64.RawURLEncoding
 )
 
 type AuthService struct {
@@ -295,6 +296,8 @@ func (s *AuthService) UpdateMyBusiness(ctx context.Context, ownerID string, b do
 		photoURL := strings.TrimSpace(*b.PhotoURL)
 		if photoURL == "" {
 			b.PhotoURL = nil
+		} else if uploadedPhotoPattern.MatchString(photoURL) {
+			b.PhotoURL = &photoURL
 		} else {
 			parsed, err := url.ParseRequestURI(photoURL)
 			if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || len(photoURL) > 2048 {
