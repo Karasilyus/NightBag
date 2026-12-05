@@ -58,6 +58,10 @@ func (h *BagHandler) Register(mux *http.ServeMux) {
 	// Herkese açık
 	mux.HandleFunc("GET /api/v1/listings/nearby", h.nearby)
 	mux.HandleFunc("GET /api/v1/listings/{id}", h.getListing)
+	mux.HandleFunc("GET /api/v1/listings/{id}/reviews", h.listingReviews)
+	mux.HandleFunc("POST /api/v1/listings/{id}/reviews", h.auth(h.createListingReview))
+	mux.HandleFunc("GET /api/v1/businesses/{id}/reviews", h.businessReviews)
+	mux.HandleFunc("POST /api/v1/businesses/{id}/reviews", h.auth(h.createBusinessReview))
 
 	// Kimlik doğrulama
 	mux.HandleFunc("POST /api/v1/auth/register", h.register)
@@ -90,6 +94,7 @@ func (h *BagHandler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/business/me", h.auth(h.myBusiness))
 	mux.HandleFunc("PUT /api/v1/business/me", h.auth(h.updateMyBusiness))
 	mux.HandleFunc("POST /api/v1/business/me/photo", h.auth(h.uploadBusinessPhoto))
+	mux.HandleFunc("POST /api/v1/business/me/listings/photo", h.auth(h.uploadListingPhoto))
 	mux.HandleFunc("GET /api/v1/business/reservations", h.auth(h.businessReservations))
 	mux.HandleFunc("POST /api/v1/business/pickups", h.auth(h.completePickup))
 	mux.Handle("GET /uploads/", http.StripPrefix("/uploads/", http.FileServer(http.Dir(h.uploadDir))))
@@ -124,6 +129,8 @@ func writeError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, domain.ErrComplaintPickupRequired):
 		status, msg = http.StatusBadRequest, err.Error()
+	case errors.Is(err, domain.ErrReviewNotEligible):
+		status, msg = http.StatusForbidden, err.Error()
 	case errors.Is(err, domain.ErrInvalidInput):
 		status, msg = http.StatusBadRequest, err.Error()
 	case errors.Is(err, domain.ErrNotFound), errors.Is(err, domain.ErrReservationNotFound):
@@ -233,6 +240,76 @@ func (h *BagHandler) getListing(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, l)
+}
+
+func (h *BagHandler) listingReviews(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathUUID(w, r, "id")
+	if !ok {
+		return
+	}
+	reviews, err := h.svc.ListingReviews(r.Context(), id)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, reviews)
+}
+
+func (h *BagHandler) businessReviews(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathUUID(w, r, "id")
+	if !ok {
+		return
+	}
+	reviews, err := h.svc.BusinessReviews(r.Context(), id)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, reviews)
+}
+
+func (h *BagHandler) createListingReview(w http.ResponseWriter, r *http.Request, userID string) {
+	id, ok := pathUUID(w, r, "id")
+	if !ok {
+		return
+	}
+	var req struct {
+		Rating  int    `json:"rating"`
+		Comment string `json:"comment"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	review, err := h.svc.CreateListingReview(r.Context(), userID, id, domain.CreateReviewInput{
+		Rating: req.Rating, Comment: req.Comment,
+	})
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, review)
+}
+
+func (h *BagHandler) createBusinessReview(w http.ResponseWriter, r *http.Request, userID string) {
+	id, ok := pathUUID(w, r, "id")
+	if !ok {
+		return
+	}
+	var req struct {
+		Rating  int    `json:"rating"`
+		Comment string `json:"comment"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	review, err := h.svc.CreateBusinessReview(r.Context(), userID, id, domain.CreateReviewInput{
+		Rating: req.Rating, Comment: req.Comment,
+	})
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, review)
 }
 
 // ---------- müşteri ----------
@@ -647,6 +724,10 @@ func (h *BagHandler) uploadBusinessPhoto(w http.ResponseWriter, r *http.Request,
 	}
 
 	writeJSON(w, http.StatusCreated, map[string]string{"photo_url": "/uploads/" + filename})
+}
+
+func (h *BagHandler) uploadListingPhoto(w http.ResponseWriter, r *http.Request, ownerID string) {
+	h.uploadBusinessPhoto(w, r, ownerID)
 }
 
 func (h *BagHandler) changePassword(w http.ResponseWriter, r *http.Request, userID string) {

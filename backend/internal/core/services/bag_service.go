@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"nightbag/internal/core/domain"
 )
@@ -19,8 +20,9 @@ const (
 )
 
 var (
-	pickupCodeRe = regexp.MustCompile(`^NB-\d{6}$`)
-	turkeyTZ     = time.FixedZone("TRT", 3*60*60) // Türkiye kalıcı UTC+3
+	pickupCodeRe       = regexp.MustCompile(`^NB-\d{6}$`)
+	listingPhotoPathRe = regexp.MustCompile(`^/uploads/[0-9a-f]{32}\.(jpg|png)$`)
+	turkeyTZ           = time.FixedZone("TRT", 3*60*60) // Türkiye kalıcı UTC+3
 )
 
 type BagService struct {
@@ -79,7 +81,9 @@ func (s *BagService) CreateListing(ctx context.Context, in domain.CreateListingI
 			in.PhotoURL = nil
 		} else {
 			parsed, err := url.ParseRequestURI(photoURL)
-			if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || len(photoURL) > 2048 {
+			isUploadedPhoto := listingPhotoPathRe.MatchString(photoURL)
+			isSecureExternalURL := err == nil && parsed.Scheme == "https" && parsed.Hostname() != ""
+			if (!isUploadedPhoto && !isSecureExternalURL) || len(photoURL) > 2048 {
 				return nil, invalid("fotoğraf bağlantısı geçerli ve HTTPS olmalı")
 			}
 			in.PhotoURL = &photoURL
@@ -147,6 +151,41 @@ func (s *BagService) CreateListing(ctx context.Context, in domain.CreateListingI
 		}
 	}
 	return s.repo.CreateListing(ctx, in)
+}
+
+func (s *BagService) CreateListingReview(ctx context.Context, userID, listingID string, input domain.CreateReviewInput) (*domain.Review, error) {
+	input, err := normalizeReviewInput(input)
+	if err != nil {
+		return nil, err
+	}
+	return s.repo.CreateListingReview(ctx, userID, listingID, input)
+}
+
+func (s *BagService) CreateBusinessReview(ctx context.Context, userID, businessID string, input domain.CreateReviewInput) (*domain.Review, error) {
+	input, err := normalizeReviewInput(input)
+	if err != nil {
+		return nil, err
+	}
+	return s.repo.CreateBusinessReview(ctx, userID, businessID, input)
+}
+
+func normalizeReviewInput(input domain.CreateReviewInput) (domain.CreateReviewInput, error) {
+	input.Comment = strings.TrimSpace(input.Comment)
+	if input.Rating < 1 || input.Rating > 5 {
+		return input, invalid("puan 1 ile 5 arasında olmalı")
+	}
+	if input.Comment == "" || utf8.RuneCountInString(input.Comment) > 1000 {
+		return input, invalid("yorum zorunlu ve en fazla 1000 karakter olabilir")
+	}
+	return input, nil
+}
+
+func (s *BagService) ListingReviews(ctx context.Context, listingID string) (*domain.ReviewList, error) {
+	return s.repo.ListingReviews(ctx, listingID)
+}
+
+func (s *BagService) BusinessReviews(ctx context.Context, businessID string) (*domain.ReviewList, error) {
+	return s.repo.BusinessReviews(ctx, businessID)
 }
 
 func (s *BagService) Reserve(ctx context.Context, userID, listingID string, input domain.ReservationInput) (*domain.Reservation, error) {

@@ -29,28 +29,49 @@ func (c BagCategory) Valid() bool {
 }
 
 type Listing struct {
-	ID                string      `json:"id"`
-	BusinessID        string      `json:"business_id"`
-	BusinessName      string      `json:"business_name"`
-	Title             string      `json:"title"`
-	Category          BagCategory `json:"category"`
-	Description       string      `json:"description"`
-	ContentTags       []string    `json:"content_tags"`
-	AllergenNote      *string     `json:"allergen_note,omitempty"`
-	OriginalValue     float64     `json:"original_value"`
-	Price             float64     `json:"price"`
-	QuantityTotal     int         `json:"quantity_total"`
-	QuantityRemaining int         `json:"quantity_remaining"`
-	PickupDate        string      `json:"pickup_date"`  // YYYY-MM-DD
-	PickupStart       string      `json:"pickup_start"` // HH:MM
-	PickupEnd         string      `json:"pickup_end"`   // HH:MM
-	PhotoURL          *string     `json:"photo_url,omitempty"`
-	Status            string      `json:"status"`
-	Lon               float64     `json:"lon"`
-	Lat               float64     `json:"lat"`
-	DistanceM         *float64    `json:"distance_m,omitempty"`
-	Rating            float64     `json:"rating"`
-	ReviewCount       int         `json:"review_count"`
+	ID                 string      `json:"id"`
+	BusinessID         string      `json:"business_id"`
+	BusinessName       string      `json:"business_name"`
+	Title              string      `json:"title"`
+	Category           BagCategory `json:"category"`
+	Description        string      `json:"description"`
+	ContentTags        []string    `json:"content_tags"`
+	AllergenNote       *string     `json:"allergen_note,omitempty"`
+	OriginalValue      float64     `json:"original_value"`
+	Price              float64     `json:"price"`
+	QuantityTotal      int         `json:"quantity_total"`
+	QuantityRemaining  int         `json:"quantity_remaining"`
+	PickupDate         string      `json:"pickup_date"`  // YYYY-MM-DD
+	PickupStart        string      `json:"pickup_start"` // HH:MM
+	PickupEnd          string      `json:"pickup_end"`   // HH:MM
+	PhotoURL           *string     `json:"photo_url,omitempty"`
+	Status             string      `json:"status"`
+	Lon                float64     `json:"lon"`
+	Lat                float64     `json:"lat"`
+	DistanceM          *float64    `json:"distance_m,omitempty"`
+	Rating             float64     `json:"rating"`
+	ReviewCount        int         `json:"review_count"`
+	ListingRating      float64     `json:"listing_rating"`
+	ListingReviewCount int         `json:"listing_review_count"`
+}
+
+type Review struct {
+	ID           string    `json:"id"`
+	ReviewerName string    `json:"reviewer_name"`
+	Rating       int       `json:"rating"`
+	Comment      string    `json:"comment"`
+	CreatedAt    time.Time `json:"created_at"`
+}
+
+type ReviewList struct {
+	Reviews     []Review `json:"reviews"`
+	Rating      float64  `json:"rating"`
+	ReviewCount int      `json:"review_count"`
+}
+
+type CreateReviewInput struct {
+	Rating  int
+	Comment string
 }
 
 type FavoriteBusiness struct {

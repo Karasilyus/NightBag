@@ -1,4 +1,5 @@
 import { apiClient } from './api';
+import type * as ImagePicker from 'expo-image-picker';
 
 interface BusinessOverviewResponse {
   published: number;
@@ -181,5 +182,27 @@ export const businessService = {
       photo_url: listingData.photoUrl || null,
     });
     return response.data;
+  },
+
+  uploadListingPhoto: async (image: ImagePicker.ImagePickerAsset): Promise<string> => {
+    const formData = new FormData();
+    if (image.file) {
+      formData.append('file', image.file);
+    } else {
+      formData.append('file', {
+        uri: image.uri,
+        name: 'bag-photo.jpg',
+        type: image.mimeType || 'image/jpeg',
+      } as unknown as Blob);
+    }
+    const response = await apiClient.post<{ photo_url: string }>(
+      '/business/me/listings/photo',
+      formData,
+      { headers: { 'Content-Type': 'multipart/form-data' } },
+    );
+    if (typeof response.data.photo_url !== 'string' || !/^\/uploads\/[a-f0-9]{32}\.(jpg|png)$/.test(response.data.photo_url)) {
+      throw new Error('Çanta fotoğrafı yükleme yanıtı geçersiz.');
+    }
+    return response.data.photo_url;
   },
 };

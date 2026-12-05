@@ -6,6 +6,10 @@ type BagRepository interface {
 	NearbyListings(ctx context.Context, f NearbyFilter) ([]Listing, error)
 	GetListing(ctx context.Context, id string) (*Listing, error)
 	CreateListing(ctx context.Context, in CreateListingInput) (*Listing, error)
+	CreateListingReview(ctx context.Context, userID, listingID string, input CreateReviewInput) (*Review, error)
+	CreateBusinessReview(ctx context.Context, userID, businessID string, input CreateReviewInput) (*Review, error)
+	ListingReviews(ctx context.Context, listingID string) (*ReviewList, error)
+	BusinessReviews(ctx context.Context, businessID string) (*ReviewList, error)
 	Reserve(ctx context.Context, userID, listingID string, input ReservationInput) (*Reservation, error)
 	ListReservations(ctx context.Context, userID string, scope ReservationScope) ([]Reservation, error)
 	CancelReservation(ctx context.Context, userID, reservationID string) error

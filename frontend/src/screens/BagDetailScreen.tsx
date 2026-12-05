@@ -5,6 +5,7 @@ import theme from '../constants/theme';
 import { favoritesService } from '../services/favorites.service';
 import { bagService } from '../services/bag.service';
 import { adminService } from '../services/admin.service';
+import ReviewSection from '../components/ReviewSection';
 
 const BagDetailScreen = ({ route, navigation }: any) => {
   const bag = route.params?.bag;
@@ -286,6 +287,20 @@ const BagDetailContent = ({ bag, navigation }: any) => {
               )}
             </View>
           </View>
+          <ReviewSection
+            target="listing"
+            targetId={bag.id}
+            title="Çanta yorumları"
+            initialRating={bag.listingRating}
+            initialReviewCount={bag.listingReviewCount}
+          />
+          <ReviewSection
+            target="business"
+            targetId={bag.businessId}
+            title="İşletme yorumları"
+            initialRating={bag.rating}
+            initialReviewCount={bag.reviewCount}
+          />
         </View>
       </ScrollView>
 

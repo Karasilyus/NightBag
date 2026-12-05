@@ -23,6 +23,10 @@ export const mapListingToBag = (listing: any) => ({
   allergenNote: listing.allergen_note,
   status: listing.status,
   businessId: listing.business_id,
+  rating: listing.rating,
+  reviewCount: listing.review_count,
+  listingRating: listing.listing_rating,
+  listingReviewCount: listing.listing_review_count,
 });
 
 // Backend kategori → Ekran görüntüleme adı

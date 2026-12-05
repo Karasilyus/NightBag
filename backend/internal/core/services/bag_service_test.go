@@ -6,9 +6,28 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
 
 	"nightbag/internal/core/domain"
 )
+
+type reviewRepositoryStub struct {
+	domain.BagRepository
+	input domain.CreateReviewInput
+}
+
+func (r *reviewRepositoryStub) CreateListingReview(_ context.Context, _, _ string, input domain.CreateReviewInput) (*domain.Review, error) {
+	r.input = input
+	return &domain.Review{Rating: input.Rating, Comment: input.Comment}, nil
+}
+
+type listingRepositoryStub struct {
+	domain.BagRepository
+}
+
+func (r *listingRepositoryStub) CreateListing(_ context.Context, input domain.CreateListingInput) (*domain.Listing, error) {
+	return &domain.Listing{PhotoURL: input.PhotoURL}, nil
+}
 
 func TestNearbyRejectsNonFiniteValues(t *testing.T) {
 	svc := NewBagService(nil)
@@ -45,6 +64,58 @@ func TestCreateListingRejectsNumericOverflow(t *testing.T) {
 	})
 	if !errors.Is(err, domain.ErrInvalidInput) {
 		t.Fatalf("beklenen geçersiz girdi hatası, alınan: %v", err)
+	}
+}
+
+func TestCreateListingAcceptsUploadedBagPhoto(t *testing.T) {
+	repo := &listingRepositoryStub{}
+	svc := NewBagService(repo)
+	photoURL := "/uploads/0123456789abcdef0123456789abcdef.jpg"
+	pickupDate := time.Now().In(turkeyTZ).AddDate(0, 0, 1).Format("2006-01-02")
+
+	listing, err := svc.CreateListing(context.Background(), domain.CreateListingInput{
+		Title: "Sürpriz çanta", Category: domain.CategoryFirin,
+		OriginalValue: 100, Price: 50, Quantity: 1,
+		PickupDate: pickupDate, PickupStart: "20:00", PickupEnd: "21:00",
+		PhotoURL: &photoURL,
+	})
+	if err != nil {
+		t.Fatalf("yüklenen çanta fotoğrafı kabul edilmeliydi: %v", err)
+	}
+	if listing.PhotoURL == nil || *listing.PhotoURL != photoURL {
+		t.Fatalf("fotoğraf bağlantısı korunmadı: %v", listing.PhotoURL)
+	}
+}
+
+func TestCreateReviewValidatesAndTrimsInput(t *testing.T) {
+	tests := []domain.CreateReviewInput{
+		{Rating: 0, Comment: "yorum"},
+		{Rating: 6, Comment: "yorum"},
+		{Rating: 5, Comment: "  "},
+		{Rating: 5, Comment: strings.Repeat("x", 1001)},
+	}
+	for _, input := range tests {
+		if _, err := NewBagService(nil).CreateListingReview(context.Background(), "user", "listing", input); !errors.Is(err, domain.ErrInvalidInput) {
+			t.Fatalf("beklenen geçersiz değerlendirme hatası, alınan: %v", err)
+		}
+	}
+
+	repo := &reviewRepositoryStub{}
+	review, err := NewBagService(repo).CreateListingReview(context.Background(), "user", "listing", domain.CreateReviewInput{
+		Rating: 5, Comment: "  Çok iyiydi  ",
+	})
+	if err != nil {
+		t.Fatalf("geçerli değerlendirme reddedildi: %v", err)
+	}
+	if repo.input.Comment != "Çok iyiydi" || review.Comment != "Çok iyiydi" {
+		t.Fatalf("yorum boşlukları temizlenmedi: %q", repo.input.Comment)
+	}
+
+	if _, err := NewBagService(&reviewRepositoryStub{}).CreateListingReview(
+		context.Background(), "user", "listing",
+		domain.CreateReviewInput{Rating: 5, Comment: strings.Repeat("ş", 1000)},
+	); err != nil {
+		t.Fatalf("1000 karakterlik Türkçe yorum kabul edilmeliydi: %v", err)
 	}
 }
 

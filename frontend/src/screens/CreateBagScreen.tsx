@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, SafeAreaView, ScrollView, TouchableOpacity, TextInput, ActivityIndicator, Alert, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, StyleSheet, SafeAreaView, ScrollView, TouchableOpacity, TextInput, ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Image } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
 import theme from '../constants/theme';
 import { businessService } from '../services/business.service';
 import { authService } from '../services/auth.service';
+import { resolveMediaUrl } from '../services/api';
 
 const CATEGORIES = ['Fırın', 'Kafe', 'Tatlı', 'Yemek'];
 const CATEGORY_ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
@@ -28,6 +30,9 @@ const CreateBagScreen = ({ route, navigation }: any) => {
   const [pickupDayOffset, setPickupDayOffset] = useState(0);
   const [description, setDescription] = useState('Günün taze lezzetlerinden oluşan sürpriz seçki.');
   const [allergenNote, setAllergenNote] = useState('');
+  const [selectedImage, setSelectedImage] = useState<ImagePicker.ImagePickerAsset | null>(null);
+  const [businessPhotoUrl, setBusinessPhotoUrl] = useState<string | null>(null);
+  const [isPickingPhoto, setIsPickingPhoto] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
   const [approvalStatus, setApprovalStatus] = useState<'pending' | 'approved' | 'rejected' | undefined>();
   const parsedOriginalPrice = parseFloat(originalPrice.replace(',', '.')) || 0;
@@ -45,23 +50,42 @@ const CreateBagScreen = ({ route, navigation }: any) => {
 
   useEffect(() => {
     let isCancelled = false;
-    if (routeBusinessId) {
-      return () => { isCancelled = true; };
-    }
     businessService.getMyBusiness()
       .then((business) => {
-        if (!isCancelled) {
+        if (isCancelled) return;
+        setBusinessPhotoUrl(resolveMediaUrl(business.photo_url));
+        if (!routeBusinessId) {
           setLoadedBusinessId(business.id);
           setBusinessLoadError('');
         }
       })
       .catch((error) => {
-        console.error('İşletme kimliği yüklenemedi:', error);
-        if (!isCancelled) setBusinessLoadError('İşletme bilgisi yüklenemedi.');
+        console.error('İşletme profili yüklenemedi:', error);
+        if (!isCancelled && !routeBusinessId) setBusinessLoadError('İşletme bilgisi yüklenemedi.');
       });
 
     return () => { isCancelled = true; };
   }, [routeBusinessId, businessLoadAttempt]);
+
+  const pickBagPhoto = async () => {
+    setIsPickingPhoto(true);
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [4, 3],
+        quality: 0.8,
+      });
+      if (!result.canceled && result.assets[0]?.uri) {
+        setSelectedImage(result.assets[0]);
+      }
+    } catch (error) {
+      console.error('Çanta fotoğrafı seçilemedi:', error);
+      Alert.alert('Fotoğraf seçilemedi', 'Lütfen tekrar deneyin.');
+    } finally {
+      setIsPickingPhoto(false);
+    }
+  };
 
   const getPickupDate = () => {
     const pickupDate = new Date();
@@ -132,6 +156,9 @@ const CreateBagScreen = ({ route, navigation }: any) => {
 
     setIsPublishing(true);
     try {
+      const photoUrl = selectedImage
+        ? await businessService.uploadListingPhoto(selectedImage)
+        : undefined;
       await businessService.createListing(businessId, {
         title: `${activeCategory} sürpriz çantası`,
         category: categoryToApi(activeCategory),
@@ -143,6 +170,7 @@ const CreateBagScreen = ({ route, navigation }: any) => {
         pickupDate: getPickupDate(),
         pickupStart: startFormatted,
         pickupEnd: endFormatted,
+        photoUrl,
       });
 
       Alert.alert('Yayında!', `${bagCount} sürpriz çanta müşterilerin keşfetmesi için hazır.`);
@@ -352,6 +380,37 @@ const CreateBagScreen = ({ route, navigation }: any) => {
             <Text style={styles.fieldDescription}>
               Bilinen alerjenleri belirtin; bilgi müşterilere çanta detayında gösterilir.
             </Text>
+            <View style={styles.cardDivider} />
+            <Text style={styles.inputLabel}>ÇANTA FOTOĞRAFI (İSTEĞE BAĞLI)</Text>
+            <Text style={styles.fieldDescription}>
+              Fotoğraf eklemezsen işletme profil fotoğrafın kullanılır.
+            </Text>
+            <View style={styles.photoActions}>
+              <TouchableOpacity
+                style={styles.photoButton}
+                onPress={pickBagPhoto}
+                disabled={isPickingPhoto}
+                accessibilityRole="button"
+              >
+                {isPickingPhoto
+                  ? <ActivityIndicator color={theme.COLORS.primary} />
+                  : <Ionicons name="image-outline" size={19} color={theme.COLORS.primary} />}
+                <Text style={styles.photoButtonText}>{selectedImage ? 'Fotoğrafı değiştir' : 'Fotoğraf seç'}</Text>
+              </TouchableOpacity>
+              {selectedImage && (
+                <TouchableOpacity
+                  style={styles.removePhotoButton}
+                  onPress={() => setSelectedImage(null)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Çanta fotoğrafını kaldır"
+                >
+                  <Text style={styles.removePhotoText}>Kaldır</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+            {(selectedImage?.uri || businessPhotoUrl) ? (
+              <Image source={{ uri: selectedImage?.uri || businessPhotoUrl || undefined }} style={styles.photoPreview} />
+            ) : null}
           </View>
 
           <View style={styles.sectionHeading}>
@@ -430,9 +489,11 @@ const CreateBagScreen = ({ route, navigation }: any) => {
             <Text style={styles.previewHint}>Canlı önizleme</Text>
           </View>
           <View style={styles.previewCard}>
-            <View style={styles.previewCategoryIcon}>
-              <Ionicons name={CATEGORY_ICONS[activeCategory]} size={25} color={theme.COLORS.primary} />
-            </View>
+            {(selectedImage?.uri || businessPhotoUrl)
+              ? <Image source={{ uri: selectedImage?.uri || businessPhotoUrl || undefined }} style={styles.previewPhoto} />
+              : <View style={styles.previewCategoryIcon}>
+                <Ionicons name={CATEGORY_ICONS[activeCategory]} size={25} color={theme.COLORS.primary} />
+              </View>}
             <View style={styles.previewInfo}>
               <Text style={styles.previewBusiness}>İşletmeniz</Text>
               <Text style={styles.previewBagTitle}>{activeCategory} sürpriz çantası</Text>
@@ -543,6 +604,12 @@ const styles = StyleSheet.create({
   quantityPresetTextActive: { color: theme.COLORS.primary, fontWeight: '700' },
   cardDivider: { height: 1, backgroundColor: theme.COLORS.border, marginVertical: theme.SIZES.m },
   descriptionInput: { minHeight: 76, padding: theme.SIZES.m, borderRadius: theme.SIZES.radius, backgroundColor: theme.COLORS.background, borderWidth: 1, borderColor: theme.COLORS.border, ...theme.FONTS.body2, color: theme.COLORS.text },
+  photoActions: { flexDirection: 'row', alignItems: 'center', gap: theme.SIZES.m, marginTop: theme.SIZES.s },
+  photoButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: theme.SIZES.s, paddingHorizontal: theme.SIZES.m, borderRadius: theme.SIZES.radius, borderWidth: 1, borderColor: theme.COLORS.border, backgroundColor: theme.COLORS.card },
+  photoButtonText: { ...theme.FONTS.body2, color: theme.COLORS.primary, fontWeight: '700' },
+  removePhotoButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: theme.SIZES.s },
+  removePhotoText: { ...theme.FONTS.body2, color: theme.COLORS.error, fontWeight: '600' },
+  photoPreview: { width: '100%', height: 170, marginTop: theme.SIZES.m, borderRadius: theme.SIZES.radius, backgroundColor: theme.COLORS.background },
   characterCount: { ...theme.FONTS.caption, fontSize: 10, textAlign: 'right', color: theme.COLORS.textSecondary, marginTop: theme.SIZES.xs },
   dateOptions: { flexDirection: 'row', gap: theme.SIZES.s, marginBottom: theme.SIZES.m },
   dateOption: { flex: 1, minHeight: 42, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: theme.SIZES.s, borderRadius: theme.SIZES.radius, borderWidth: 1, borderColor: theme.COLORS.border },
@@ -561,6 +628,7 @@ const styles = StyleSheet.create({
   previewHint: { ...theme.FONTS.caption, color: theme.COLORS.primary, fontWeight: '600' },
   previewCard: { flexDirection: 'row', alignItems: 'center', padding: theme.SIZES.m, borderRadius: theme.SIZES.cardRadius, backgroundColor: theme.COLORS.card, borderWidth: 1, borderColor: theme.COLORS.border },
   previewCategoryIcon: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 14, backgroundColor: theme.COLORS.tagBackground },
+  previewPhoto: { width: 48, height: 48, borderRadius: 14, backgroundColor: theme.COLORS.tagBackground },
   previewInfo: { flex: 1, minWidth: 0, marginHorizontal: theme.SIZES.s },
   previewBusiness: { ...theme.FONTS.caption, color: theme.COLORS.textSecondary, marginBottom: 3 },
   previewBagTitle: { ...theme.FONTS.body2, fontWeight: '700', color: theme.COLORS.text },

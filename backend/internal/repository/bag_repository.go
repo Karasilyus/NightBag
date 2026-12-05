@@ -45,7 +45,9 @@ func listingSelect(distanceExpr string) string {
         l.original_value::float8, l.price::float8, l.quantity_total, l.quantity_remaining,
         to_char(l.pickup_date, 'YYYY-MM-DD'), to_char(l.pickup_start, 'HH24:MI'), to_char(l.pickup_end, 'HH24:MI'),
         COALESCE(l.photo_url, b.photo_url), l.status::text, ST_X(b.geom)::float8, ST_Y(b.geom)::float8, ` + distanceExpr + `,
-        b.rating::float8, b.review_count::int
+        b.rating::float8, b.review_count::int,
+        COALESCE((SELECT AVG(rv.rating)::float8 FROM reviews rv WHERE rv.listing_id = l.id), 0)::float8,
+        (SELECT COUNT(*)::int FROM reviews rv WHERE rv.listing_id = l.id)
     FROM bag_listings l JOIN businesses b ON b.id = l.business_id `
 }
 
@@ -59,6 +61,7 @@ func scanListing(row rowScanner) (domain.Listing, error) {
 		&l.PickupDate, &l.PickupStart, &l.PickupEnd,
 		&l.PhotoURL, &l.Status, &l.Lon, &l.Lat, &l.DistanceM,
 		&l.Rating, &l.ReviewCount,
+		&l.ListingRating, &l.ListingReviewCount,
 	)
 	l.Category = domain.BagCategory(category)
 	if l.ContentTags == nil {
@@ -109,6 +112,161 @@ func (r *BagRepository) GetListing(ctx context.Context, id string) (*domain.List
 		return nil, err
 	}
 	return &l, nil
+}
+
+func scanReview(row rowScanner) (domain.Review, error) {
+	var review domain.Review
+	err := row.Scan(&review.ID, &review.ReviewerName, &review.Rating, &review.Comment, &review.CreatedAt)
+	return review, err
+}
+
+func (r *BagRepository) createReview(ctx context.Context, userID, targetID string, input domain.CreateReviewInput, target string) (*domain.Review, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+
+	var insertQuery string
+	var targetExistsQuery string
+	switch target {
+	case "listing":
+		insertQuery = `
+			INSERT INTO reviews (user_id, listing_id, rating, comment)
+			SELECT $1, l.id, $3, $4
+			FROM bag_listings l
+			WHERE l.id = $2
+			  AND EXISTS (
+			      SELECT 1 FROM reservations r
+			      WHERE r.user_id = $1 AND r.listing_id = l.id AND r.status = 'picked_up'
+			  )
+			ON CONFLICT (user_id, listing_id) WHERE listing_id IS NOT NULL
+			DO UPDATE SET rating = EXCLUDED.rating, comment = EXCLUDED.comment, updated_at = now()
+			RETURNING id::text, (SELECT full_name FROM users WHERE users.id = reviews.user_id), rating::int, comment, created_at`
+		targetExistsQuery = `SELECT EXISTS(SELECT 1 FROM bag_listings WHERE id = $1)`
+	case "business":
+		insertQuery = `
+			INSERT INTO reviews (user_id, business_id, rating, comment)
+			SELECT $1, b.id, $3, $4
+			FROM businesses b
+			WHERE b.id = $2
+			  AND EXISTS (
+			      SELECT 1 FROM reservations r
+			      JOIN bag_listings l ON l.id = r.listing_id
+			      WHERE r.user_id = $1 AND l.business_id = b.id AND r.status = 'picked_up'
+			  )
+			ON CONFLICT (user_id, business_id) WHERE business_id IS NOT NULL
+			DO UPDATE SET rating = EXCLUDED.rating, comment = EXCLUDED.comment, updated_at = now()
+			RETURNING id::text, (SELECT full_name FROM users WHERE users.id = reviews.user_id), rating::int, comment, created_at`
+		targetExistsQuery = `SELECT EXISTS(SELECT 1 FROM businesses WHERE id = $1)`
+	default:
+		return nil, domain.ErrInvalidInput
+	}
+
+	review, err := scanReview(tx.QueryRow(ctx, insertQuery, userID, targetID, input.Rating, input.Comment))
+	if errors.Is(err, pgx.ErrNoRows) {
+		var exists bool
+		if err := tx.QueryRow(ctx, targetExistsQuery, targetID).Scan(&exists); err != nil {
+			return nil, err
+		}
+		if !exists {
+			return nil, domain.ErrNotFound
+		}
+		return nil, domain.ErrReviewNotEligible
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	if target == "business" {
+		_, err = tx.Exec(ctx, `
+			UPDATE businesses b
+			SET rating = stats.rating, review_count = stats.review_count
+			FROM (
+				SELECT COALESCE(AVG(rating), 0)::numeric(3,2) AS rating, COUNT(*)::int AS review_count
+				FROM reviews WHERE business_id = $1
+			) stats
+			WHERE b.id = $1`, targetID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return &review, nil
+}
+
+func (r *BagRepository) CreateListingReview(ctx context.Context, userID, listingID string, input domain.CreateReviewInput) (*domain.Review, error) {
+	return r.createReview(ctx, userID, listingID, input, "listing")
+}
+
+func (r *BagRepository) CreateBusinessReview(ctx context.Context, userID, businessID string, input domain.CreateReviewInput) (*domain.Review, error) {
+	return r.createReview(ctx, userID, businessID, input, "business")
+}
+
+func (r *BagRepository) listReviews(ctx context.Context, targetID, target string) (*domain.ReviewList, error) {
+	var whereClause string
+	var targetExistsQuery string
+	switch target {
+	case "listing":
+		whereClause = "listing_id = $1"
+		targetExistsQuery = `SELECT EXISTS(SELECT 1 FROM bag_listings WHERE id = $1)`
+	case "business":
+		whereClause = "business_id = $1"
+		targetExistsQuery = `SELECT EXISTS(SELECT 1 FROM businesses WHERE id = $1)`
+	default:
+		return nil, domain.ErrInvalidInput
+	}
+
+	var result domain.ReviewList
+	if err := r.pool.QueryRow(ctx, `
+		SELECT COALESCE(AVG(rating), 0)::float8, COUNT(*)::int
+		FROM reviews WHERE `+whereClause, targetID,
+	).Scan(&result.Rating, &result.ReviewCount); err != nil {
+		return nil, err
+	}
+
+	rows, err := r.pool.Query(ctx, `
+		SELECT r.id::text, u.full_name, r.rating::int, r.comment, r.created_at
+		FROM reviews r
+		JOIN users u ON u.id = r.user_id
+		WHERE r.`+whereClause+`
+		ORDER BY r.created_at DESC
+		LIMIT 50`, targetID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result.Reviews = []domain.Review{}
+	for rows.Next() {
+		review, err := scanReview(rows)
+		if err != nil {
+			return nil, err
+		}
+		result.Reviews = append(result.Reviews, review)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(result.Reviews) == 0 && result.ReviewCount == 0 {
+		var exists bool
+		if err := r.pool.QueryRow(ctx, targetExistsQuery, targetID).Scan(&exists); err != nil {
+			return nil, err
+		}
+		if !exists {
+			return nil, domain.ErrNotFound
+		}
+	}
+	return &result, nil
+}
+
+func (r *BagRepository) ListingReviews(ctx context.Context, listingID string) (*domain.ReviewList, error) {
+	return r.listReviews(ctx, listingID, "listing")
+}
+
+func (r *BagRepository) BusinessReviews(ctx context.Context, businessID string) (*domain.ReviewList, error) {
+	return r.listReviews(ctx, businessID, "business")
 }
 
 func (r *BagRepository) CreateListing(ctx context.Context, in domain.CreateListingInput) (*domain.Listing, error) {
