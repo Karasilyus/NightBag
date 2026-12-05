@@ -10,6 +10,7 @@ import { COLORS } from '../constants/theme';
 type BagDetailRouteParams = {
   bag?: Record<string, unknown>;
   listingId?: string;
+  openReviews?: boolean;
 };
 
 export type RootStackParamList = {

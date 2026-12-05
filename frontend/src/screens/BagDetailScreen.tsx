@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, Image, TouchableOpacity, SafeAreaView, Alert, Linking, Modal, Pressable, TextInput } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import theme from '../constants/theme';
@@ -10,8 +10,9 @@ import ReviewSection from '../components/ReviewSection';
 const BagDetailScreen = ({ route, navigation }: any) => {
   const bag = route.params?.bag;
   const listingId = route.params?.listingId;
+  const openReviews = route.params?.openReviews === true;
   if (bag) return <BagDetailContent bag={bag} navigation={navigation} />;
-  if (listingId) return <NotificationBagDetail key={listingId} listingId={listingId} navigation={navigation} />;
+  if (listingId) return <NotificationBagDetail key={listingId} listingId={listingId} navigation={navigation} openReviews={openReviews} />;
 
   return (
     <SafeAreaView style={[styles.container, styles.missingBagContainer]}>
@@ -24,7 +25,7 @@ const BagDetailScreen = ({ route, navigation }: any) => {
   );
 };
 
-const NotificationBagDetail = ({ listingId, navigation }: any) => {
+const NotificationBagDetail = ({ listingId, navigation, openReviews }: any) => {
   const [bag, setBag] = useState<any>(null);
   const [loadError, setLoadError] = useState('');
   const [retryCount, setRetryCount] = useState(0);
@@ -45,7 +46,7 @@ const NotificationBagDetail = ({ listingId, navigation }: any) => {
     };
   }, [listingId, retryCount]);
 
-  if (bag) return <BagDetailContent bag={bag} navigation={navigation} />;
+  if (bag) return <BagDetailContent bag={bag} navigation={navigation} openReviews={openReviews} />;
   if (loadError) {
     return (
       <SafeAreaView style={[styles.container, styles.missingBagContainer]}>
@@ -71,7 +72,7 @@ const NotificationBagDetail = ({ listingId, navigation }: any) => {
   );
 };
 
-const BagDetailContent = ({ bag, navigation }: any) => {
+const BagDetailContent = ({ bag, navigation, openReviews = false }: any) => {
   const contentTags: string[] = Array.isArray(bag?.contentTags)
     ? bag.contentTags.filter((tag: unknown): tag is string => typeof tag === 'string' && tag.trim().length > 0)
     : [];
@@ -88,6 +89,8 @@ const BagDetailContent = ({ bag, navigation }: any) => {
   const [reportMessage, setReportMessage] = useState('');
   const [reportError, setReportError] = useState('');
   const [isReporting, setIsReporting] = useState(false);
+  const scrollViewRef = useRef<ScrollView>(null);
+  const hasScrolledToReviews = useRef(false);
 
   const closeReport = () => {
     setReportOpen(false);
@@ -175,7 +178,17 @@ const BagDetailContent = ({ bag, navigation }: any) => {
         </TouchableOpacity>
       </View>
 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
+      <ScrollView
+        ref={scrollViewRef}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.scrollContent}
+        onContentSizeChange={() => {
+          if (openReviews && !hasScrolledToReviews.current) {
+            hasScrolledToReviews.current = true;
+            scrollViewRef.current?.scrollToEnd({ animated: false });
+          }
+        }}
+      >
         {/* Görsel */}
         <View style={styles.imageContainer}>
           <Image
@@ -305,19 +318,21 @@ const BagDetailContent = ({ bag, navigation }: any) => {
       </ScrollView>
 
       {/* Alt Sabit Bar */}
-      <View style={styles.bottomBar}>
-        <View style={styles.priceContainer}>
-          <Text style={styles.price}>{bag.price} ₺</Text>
-          <Text style={styles.originalPrice}>{bag.originalPrice} ₺</Text>
+      {bag.status === 'published' && bag.remainingBags > 0 && (
+        <View style={styles.bottomBar}>
+          <View style={styles.priceContainer}>
+            <Text style={styles.price}>{bag.price} ₺</Text>
+            <Text style={styles.originalPrice}>{bag.originalPrice} ₺</Text>
+          </View>
+          <TouchableOpacity
+            style={styles.reserveBtn}
+            onPress={() => navigation.navigate('ReservationReview', { bag })}
+          >
+            <Text style={styles.reserveBtnText}>Çantayı ayırt</Text>
+            <Ionicons name="arrow-forward" size={20} color={theme.COLORS.card} />
+          </TouchableOpacity>
         </View>
-        <TouchableOpacity
-          style={styles.reserveBtn}
-          onPress={() => navigation.navigate('ReservationReview', { bag })}
-        >
-          <Text style={styles.reserveBtnText}>Çantayı ayırt</Text>
-          <Ionicons name="arrow-forward" size={20} color={theme.COLORS.card} />
-        </TouchableOpacity>
-      </View>
+      )}
     </SafeAreaView>
   );
 };

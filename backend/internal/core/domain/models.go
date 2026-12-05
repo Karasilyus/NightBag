@@ -125,6 +125,7 @@ const (
 type Reservation struct {
 	ID              string     `json:"id"`
 	ListingID       string     `json:"listing_id"`
+	BusinessID      string     `json:"business_id"`
 	BusinessName    string     `json:"business_name"`
 	BusinessAddress string     `json:"business_address"`
 	Title           string     `json:"title"`

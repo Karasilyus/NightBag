@@ -6,6 +6,7 @@ const defaultBagImage = 'https://images.unsplash.com/photo-1509440159596-0249088
 const mapReservation = (r: any) => ({
   id: r.id,
   listingId: r.listing_id,
+  businessId: r.business_id,
   businessName: r.business_name,
   businessAddress: r.business_address,
   bagTitle: r.title,

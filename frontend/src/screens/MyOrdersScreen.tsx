@@ -7,7 +7,7 @@ import { notificationsService } from '../services/notifications.service';
 import { adminService } from '../services/admin.service';
 import PickupCodeQrCard from '../components/PickupCodeQrCard';
 
-const MyOrdersScreen = () => {
+const MyOrdersScreen = ({ navigation }: any) => {
   const { width } = useWindowDimensions();
   const isWebGrid = Platform.OS === 'web' && width >= 700;
   const webColumns = width >= 1440 ? 3 : width >= 1000 ? 2 : 1;
@@ -87,7 +87,10 @@ const MyOrdersScreen = () => {
       setReportError('Lütfen şikayetinizi en az 10 karakterle açıklayın.');
       return;
     }
-    if (!reservationToReport?.listingId) {
+    if (
+      !reservationToReport?.listingId
+      || (reportTarget === 'business' && !reservationToReport?.businessId)
+    ) {
       setReportError('Çanta bilgisi bulunamadığı için şikayet gönderilemedi.');
       return;
     }
@@ -100,6 +103,7 @@ const MyOrdersScreen = () => {
         : `İşletme şikayeti: ${reservationToReport.businessName}`;
       await adminService.createComplaint(subject, message, {
         listingId: reservationToReport.listingId,
+        ...(reportTarget === 'business' ? { businessId: reservationToReport.businessId } : {}),
       });
       setReservationToReport(null);
       setReportMessage('');
@@ -202,20 +206,33 @@ const MyOrdersScreen = () => {
                       </View>
                     )}
                     {item.rawStatus === 'picked_up' && (
-                      <TouchableOpacity
-                        style={styles.reportButton}
-                        onPress={() => {
-                          setReportTarget('bag');
-                          setReportMessage('');
-                          setReportError('');
-                          setReservationToReport(item);
-                        }}
-                        accessibilityRole="button"
-                        accessibilityLabel={`${item.bagTitle} çantasını veya ${item.businessName} işletmesini şikayet et`}
-                      >
-                        <Ionicons name="flag-outline" size={15} color={theme.COLORS.error} />
-                        <Text style={styles.reportButtonText}>Çantayı veya firmayı şikayet et</Text>
-                      </TouchableOpacity>
+                      <View style={styles.pastActions}>
+                        <TouchableOpacity
+                          style={styles.reviewButton}
+                          onPress={() => navigation.navigate('BagDetails', {
+                            listingId: item.listingId,
+                            openReviews: true,
+                          })}
+                          accessibilityRole="button"
+                        >
+                          <Ionicons name="star-outline" size={16} color={theme.COLORS.primary} />
+                          <Text style={styles.reviewButtonText}>Yorum ve puan ver</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={styles.reportButton}
+                          onPress={() => {
+                            setReportTarget('bag');
+                            setReportMessage('');
+                            setReportError('');
+                            setReservationToReport(item);
+                          }}
+                          accessibilityRole="button"
+                          accessibilityLabel={`${item.bagTitle} çantasını veya ${item.businessName} işletmesini şikayet et`}
+                        >
+                          <Ionicons name="flag-outline" size={15} color={theme.COLORS.error} />
+                          <Text style={styles.reportButtonText}>Çantayı veya firmayı şikayet et</Text>
+                        </TouchableOpacity>
+                      </View>
                     )}
                   </View>
                 </View>
@@ -387,6 +404,9 @@ const styles = StyleSheet.create({
   pastPrice: { ...theme.FONTS.body2, fontWeight: '600', color: theme.COLORS.text },
   reportButton: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40, marginTop: 6 },
   reportButtonText: { ...theme.FONTS.caption, color: theme.COLORS.error, fontWeight: '600' },
+  pastActions: { alignItems: 'flex-start', marginTop: theme.SIZES.xs },
+  reviewButton: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40 },
+  reviewButtonText: { ...theme.FONTS.caption, color: theme.COLORS.primary, fontWeight: '700' },
   reportModal: { alignSelf: 'center', width: '100%', maxWidth: 420, padding: theme.SIZES.l, backgroundColor: theme.COLORS.card, borderRadius: theme.SIZES.cardRadius },
   reportIntro: { ...theme.FONTS.caption, color: theme.COLORS.textSecondary, marginBottom: theme.SIZES.s },
   reportTargets: { flexDirection: 'row', gap: theme.SIZES.s },

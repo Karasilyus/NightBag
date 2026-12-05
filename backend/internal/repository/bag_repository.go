@@ -339,7 +339,7 @@ func (r *BagRepository) CreateListing(ctx context.Context, in domain.CreateListi
 
 // ---------- Reservations ----------
 
-const reservationSelect = `SELECT r.id::text, r.listing_id::text, b.name, b.address, l.title,
+const reservationSelect = `SELECT r.id::text, r.listing_id::text, b.id::text, b.name, b.address, l.title,
 		COALESCE(l.photo_url, b.photo_url),
 		to_char(l.pickup_date, 'YYYY-MM-DD'), to_char(l.pickup_start, 'HH24:MI'), to_char(l.pickup_end, 'HH24:MI'),
 		r.quantity, r.unit_price::float8, r.total_price::float8, r.pickup_code, r.status::text,
@@ -351,7 +351,7 @@ const reservationSelect = `SELECT r.id::text, r.listing_id::text, b.name, b.addr
 func scanReservation(row rowScanner) (domain.Reservation, error) {
 	var x domain.Reservation
 	err := row.Scan(
-		&x.ID, &x.ListingID, &x.BusinessName, &x.BusinessAddress, &x.Title, &x.PhotoURL,
+		&x.ID, &x.ListingID, &x.BusinessID, &x.BusinessName, &x.BusinessAddress, &x.Title, &x.PhotoURL,
 		&x.PickupDate, &x.PickupStart, &x.PickupEnd,
 		&x.Quantity, &x.UnitPrice, &x.TotalPrice, &x.PickupCode, &x.Status,
 		&x.Lon, &x.Lat, &x.CreatedAt, &x.PickedUpAt,
