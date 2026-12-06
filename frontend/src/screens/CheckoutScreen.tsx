@@ -7,20 +7,22 @@ import { reservationService } from '../services/reservation.service';
 import { paymentService } from '../services/payment.service';
 import { authService } from '../services/auth.service';
 import LegalDraftNotice from '../components/LegalDraftNotice';
+import { isBag } from '../services/bag.service';
+import type { LegacyNavigation, LegacyRoute } from '../navigation/ExpoScreen';
 
-const CheckoutScreen = ({ route, navigation }: any) => {
-  const bag = route?.params?.bag;
+const CheckoutScreen = ({ route, navigation }: { navigation: LegacyNavigation; route: LegacyRoute }) => {
+  const bag = isBag(route.params.bag) ? route.params.bag : null;
   const [quantity, setQuantity] = useState(1);
   const [paymentPreference, setPaymentPreference] = useState<'pickup' | 'online'>('pickup');
   const [isReserving, setIsReserving] = useState(false);
   const isOnlinePayment = paymentPreference === 'online';
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [draftAcknowledged, setDraftAcknowledged] = useState(false);
-  const hasStockInfo = Number.isFinite(bag?.remainingBags);
-  const maxQuantity = hasStockInfo
+  const hasStockInfo = bag !== null && Number.isFinite(bag.remainingBags);
+  const maxQuantity = bag && hasStockInfo
     ? Math.min(4, Math.max(0, Math.floor(bag.remainingBags)))
     : 0;
-  const pricePerBag = Number.isFinite(bag?.price) ? bag.price : 0;
+  const pricePerBag = bag && Number.isFinite(bag.price) ? bag.price : 0;
 
   const handleConfirmReservation = async () => {
     if (!bag?.id || maxQuantity === 0 || !draftAcknowledged || !termsAccepted) return;
@@ -35,7 +37,12 @@ const CheckoutScreen = ({ route, navigation }: any) => {
     setIsReserving(true);
     try {
       if (isOnlinePayment) {
-        const checkout = await paymentService.startCheckout(bag.id, quantity, termsAccepted);
+        const checkout = await paymentService.startCheckout(
+          bag.id,
+          quantity,
+          termsAccepted,
+          Platform.OS === 'web' ? 'web' : 'native'
+        );
         if (!checkout.payment_page_url) {
           throw new Error('Ödeme sayfası adresi alınamadı.');
         }
@@ -51,6 +58,15 @@ const CheckoutScreen = ({ route, navigation }: any) => {
         }
         const status = await paymentService.waitForPaid(checkout.order_id);
         if (status.status !== 'paid') {
+          if (status.status === 'expired' && status.refund_status === 'refunded') {
+            throw new Error('Ödeme geç tamamlandığı için tutar iade edildi.');
+          }
+          if (status.status === 'expired' && (status.refund_status === 'pending' || status.refund_status === 'unknown')) {
+            throw new Error('Ödeme geç tamamlandı. İade işlemi kontrol ediliyor; lütfen daha sonra tekrar kontrol edin.');
+          }
+          if (status.status === 'expired' && status.refund_status === 'failed') {
+            throw new Error('Ödeme geç tamamlandı ancak iade tamamlanamadı. Lütfen destek ekibiyle iletişime geçin.');
+          }
           throw new Error('Ödeme tamamlanmadı veya iptal edildi.');
         }
         const reservations = await reservationService.getReservations('Aktif');

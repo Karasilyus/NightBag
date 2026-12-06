@@ -30,6 +30,12 @@ type ReservationRefund struct {
 	ConversationID string
 	PaymentID      string
 	Amount         float64
+	IP             string
+}
+
+type LatePaymentRefund struct {
+	Status string
+	Refund *ReservationRefund
 }
 
 type PaymentRepository struct {
@@ -144,7 +150,9 @@ func (r *PaymentRepository) SetRefundOutcome(ctx context.Context, orderID, conve
 	_, err := r.pool.Exec(ctx, `
 		UPDATE payment_orders
 		SET refund_status = $3, refund_error = LEFT($4, 500),
-		    refund_retryable = $5, updated_at = now()
+		    refund_retryable = $5,
+		    buyer_ip = CASE WHEN $3 = 'failed' AND NOT $5 THEN NULL ELSE buyer_ip END,
+		    updated_at = now()
 		WHERE id = $1 AND refund_conversation_id = $2 AND refund_status = 'pending'`,
 		orderID, conversationID, status, message, retryable)
 	return err
@@ -231,7 +239,7 @@ func NewPaymentRepository(pool *pgxpool.Pool) *PaymentRepository {
 	return &PaymentRepository{pool: pool}
 }
 
-func (r *PaymentRepository) CreatePendingPayment(ctx context.Context, userID, listingID string, quantity int, acceptedTerms bool) (*PendingPayment, error) {
+func (r *PaymentRepository) CreatePendingPayment(ctx context.Context, userID, listingID string, quantity int, acceptedTerms bool, buyerIP string) (*PendingPayment, error) {
 	if quantity < 1 || quantity > 4 {
 		return nil, fmt.Errorf("%w: adet 1 ile 4 arasında olmalı", domain.ErrInvalidInput)
 	}
@@ -315,9 +323,9 @@ func (r *PaymentRepository) CreatePendingPayment(ctx context.Context, userID, li
 	var orderID string
 	err = tx.QueryRow(ctx, `
 		INSERT INTO payment_orders
-		    (user_id, listing_id, quantity, unit_price, total_amount, conversation_id)
-		VALUES ($1, $2, $3, $4, $5, $6)
-		RETURNING id::text`, userID, listingID, quantity, price, total, conversationID).Scan(&orderID)
+		    (user_id, listing_id, quantity, unit_price, total_amount, conversation_id, buyer_ip)
+		VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''))
+		RETURNING id::text`, userID, listingID, quantity, price, total, conversationID, buyerIP).Scan(&orderID)
 	if err != nil {
 		return nil, err
 	}
@@ -367,7 +375,7 @@ func (r *PaymentRepository) FailPendingByConversation(ctx context.Context, conve
 		return err
 	}
 	if _, err = tx.Exec(ctx, `
-		UPDATE payment_orders SET status = 'failed', raw_callback = $2, updated_at = now()
+		UPDATE payment_orders SET status = 'failed', raw_callback = $2, buyer_ip = NULL, updated_at = now()
 		WHERE id = $1`, orderID, rawPayload); err != nil {
 		return err
 	}
@@ -381,64 +389,133 @@ func (r *PaymentRepository) FailPendingByConversation(ctx context.Context, conve
 	return tx.Commit(ctx)
 }
 
-func (r *PaymentRepository) FinalizeByToken(ctx context.Context, token, providerPaymentID string, success bool, rawPayload string) error {
+func (r *PaymentRepository) FinalizeByToken(ctx context.Context, token, providerPaymentID string, success bool, rawPayload string) (*LatePaymentRefund, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer tx.Rollback(ctx)
 
 	var orderID, userID, listingID, status string
 	var quantity int
-	var unitPrice float64
+	var unitPrice, totalAmount float64
+	var refundStatus, buyerIP string
+	var refundRetryable bool
+	var paymentExpired bool
 	err = tx.QueryRow(ctx, `
 		SELECT po.id::text, po.user_id::text, po.listing_id::text, po.status,
-		       po.quantity, po.unit_price::float8
+		       po.quantity, po.unit_price::float8, po.total_amount::float8,
+		       COALESCE(po.refund_status, ''), po.refund_retryable, COALESCE(po.buyer_ip, ''),
+		       po.expires_at <= now()
 		FROM payment_orders po
 		WHERE po.provider_token = $1
 		FOR UPDATE OF po`, token).Scan(
-		&orderID, &userID, &listingID, &status, &quantity, &unitPrice,
+		&orderID, &userID, &listingID, &status, &quantity, &unitPrice, &totalAmount,
+		&refundStatus, &refundRetryable, &buyerIP, &paymentExpired,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return domain.ErrNotFound
+		return nil, domain.ErrNotFound
 	}
 	if err != nil {
-		return err
+		return nil, err
+	}
+	if status == "pending_payment" && success && paymentExpired {
+		if _, err := tx.Exec(ctx, `
+			UPDATE payment_orders SET status = 'expired', raw_callback = $2, updated_at = now()
+			WHERE id = $1 AND status = 'pending_payment'`, orderID, rawPayload); err != nil {
+			return nil, err
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE bag_listings
+			SET quantity_remaining = quantity_remaining + $2,
+			    status = CASE WHEN status = 'sold_out' THEN 'published'::listing_status ELSE status END
+			WHERE id = $1`, listingID, quantity); err != nil {
+			return nil, err
+		}
+		status = "expired"
 	}
 	if status == "paid" {
-		return tx.Commit(ctx)
+		return nil, tx.Commit(ctx)
+	}
+	if status == "expired" && success {
+		if providerPaymentID == "" {
+			if _, err := tx.Exec(ctx, `
+				UPDATE payment_orders
+				SET refund_status = 'failed', refund_error = 'iyzico ödeme kimliği bulunamadı',
+				    refund_retryable = FALSE, buyer_ip = NULL, raw_callback = $2, updated_at = now()
+				WHERE id = $1`, orderID, rawPayload); err != nil {
+				return nil, err
+			}
+			return &LatePaymentRefund{Status: "failed"}, tx.Commit(ctx)
+		}
+
+		switch refundStatus {
+		case "pending", "unknown", "refunded":
+			return &LatePaymentRefund{Status: refundStatus}, tx.Commit(ctx)
+		case "failed":
+			if !refundRetryable {
+				return &LatePaymentRefund{Status: "failed"}, tx.Commit(ctx)
+			}
+		}
+
+		randomBytes := make([]byte, 16)
+		if _, err := rand.Read(randomBytes); err != nil {
+			return nil, err
+		}
+		conversationID := "refund-" + hex.EncodeToString(randomBytes)
+		if _, err := tx.Exec(ctx, `
+			UPDATE payment_orders
+			SET payment_id = $2, refund_status = 'pending', refund_conversation_id = $3,
+			    refund_error = NULL, refund_retryable = FALSE, raw_callback = $4, updated_at = now()
+			WHERE id = $1`, orderID, providerPaymentID, conversationID, rawPayload); err != nil {
+			return nil, err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return nil, err
+		}
+		return &LatePaymentRefund{
+			Status: "pending",
+			Refund: &ReservationRefund{
+				OrderID: orderID, ConversationID: conversationID, PaymentID: providerPaymentID,
+				Amount: totalAmount, IP: buyerIP,
+			},
+		}, nil
 	}
 	if status != "pending_payment" {
-		return tx.Commit(ctx)
+		return nil, tx.Commit(ctx)
 	}
 
 	if !success {
 		if _, err = tx.Exec(ctx, `
 			UPDATE payment_orders SET status = 'failed', payment_id = NULLIF($2,''),
+			    buyer_ip = NULL,
 			    raw_callback = $3, updated_at = now() WHERE id = $1`,
 			orderID, providerPaymentID, rawPayload); err != nil {
-			return err
+			return nil, err
 		}
 		if _, err = tx.Exec(ctx, `
 			UPDATE bag_listings
 			SET quantity_remaining = quantity_remaining + $2,
 			    status = CASE WHEN status = 'sold_out' THEN 'published'::listing_status ELSE status END
 			WHERE id = $1`, listingID, quantity); err != nil {
-			return err
+			return nil, err
 		}
-		return tx.Commit(ctx)
+		return nil, tx.Commit(ctx)
+	}
+	if providerPaymentID == "" {
+		return nil, errors.New("iyzico başarılı ödeme için ödeme kimliği döndürmedi")
 	}
 
 	var originalValue float64
 	if err = tx.QueryRow(ctx, `SELECT original_value::float8 FROM bag_listings WHERE id = $1`, listingID).Scan(&originalValue); err != nil {
-		return err
+		return nil, err
 	}
 
 	var reservationID string
 	for attempt := 0; attempt < 20; attempt++ {
 		code, codeErr := newPickupCode()
 		if codeErr != nil {
-			return codeErr
+			return nil, codeErr
 		}
 		err = tx.QueryRow(ctx, `
 			INSERT INTO reservations
@@ -453,36 +530,55 @@ func (r *PaymentRepository) FinalizeByToken(ctx context.Context, token, provider
 		if errors.Is(err, pgx.ErrNoRows) {
 			continue
 		}
-		return err
+		return nil, err
 	}
 	if reservationID == "" {
-		return errors.New("teslim alma kodu üretilemedi")
+		return nil, errors.New("teslim alma kodu üretilemedi")
 	}
 
 	if _, err = tx.Exec(ctx, `
 		UPDATE payment_orders
 		SET status = 'paid', payment_id = NULLIF($2,''), reservation_id = $3,
-		    raw_callback = $4, updated_at = now()
+		    raw_callback = $4, buyer_ip = NULL, updated_at = now()
 		WHERE id = $1`, orderID, providerPaymentID, reservationID, rawPayload); err != nil {
-		return err
+		return nil, err
 	}
-	return tx.Commit(ctx)
+	return nil, tx.Commit(ctx)
 }
 
 func (r *PaymentRepository) GetStatus(ctx context.Context, userID, orderID string) (*domain.PaymentOrderStatus, error) {
-	var status string
+	var status, refundStatus string
 	var reservationID *string
 	err := r.pool.QueryRow(ctx, `
-		SELECT status, reservation_id::text
+		SELECT status, reservation_id::text, COALESCE(refund_status, '')
 		FROM payment_orders
-		WHERE id = $1 AND user_id = $2`, orderID, userID).Scan(&status, &reservationID)
+		WHERE id = $1 AND user_id = $2`, orderID, userID).Scan(&status, &reservationID, &refundStatus)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, domain.ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
-	return &domain.PaymentOrderStatus{OrderID: orderID, Status: status, ReservationID: reservationID}, nil
+	return &domain.PaymentOrderStatus{
+		OrderID: orderID, Status: status, ReservationID: reservationID, RefundStatus: refundStatus,
+	}, nil
+}
+
+func (r *PaymentRepository) GetStatusByToken(ctx context.Context, token string) (*domain.PaymentOrderStatus, error) {
+	var result domain.PaymentOrderStatus
+	err := r.pool.QueryRow(ctx, `
+		SELECT id::text, status, reservation_id::text, COALESCE(refund_status, '')
+		FROM payment_orders
+		WHERE provider_token = $1`, token).Scan(
+		&result.OrderID, &result.Status, &result.ReservationID, &result.RefundStatus,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, domain.ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &result, nil
 }
 
 func (r *PaymentRepository) GetCheckoutForm(ctx context.Context, token string) (string, error) {
@@ -504,50 +600,40 @@ func (r *PaymentRepository) GetCheckoutForm(ctx context.Context, token string) (
 }
 
 func (r *PaymentRepository) ExpirePending(ctx context.Context) error {
-	rows, err := r.pool.Query(ctx, `
-		SELECT id::text, listing_id::text, quantity
-		FROM payment_orders
-		WHERE status = 'pending_payment' AND expires_at <= now()
-		FOR UPDATE`)
+	_, err := r.pool.Exec(ctx, `
+		WITH expired AS (
+			SELECT id, listing_id, quantity
+			FROM payment_orders
+			WHERE status = 'pending_payment' AND expires_at <= now()
+			FOR UPDATE SKIP LOCKED
+		),
+		returned AS (
+			UPDATE bag_listings l
+			SET quantity_remaining = l.quantity_remaining + e.quantity,
+			    status = CASE WHEN l.status = 'sold_out' THEN 'published'::listing_status ELSE l.status END
+			FROM expired e
+			WHERE l.id = e.listing_id
+		)
+		UPDATE payment_orders po
+		SET status = 'expired', updated_at = now()
+		FROM expired e
+		WHERE po.id = e.id`)
+	return err
+}
+
+func (r *PaymentRepository) CompleteExpiredPaymentRefund(ctx context.Context, orderID, conversationID, providerPaymentID string) error {
+	tag, err := r.pool.Exec(ctx, `
+		UPDATE payment_orders
+		SET refund_status = 'refunded', refund_error = NULL,
+		    refund_retryable = FALSE, refunded_at = now(), buyer_ip = NULL, updated_at = now()
+		WHERE id = $1 AND status = 'expired' AND payment_id = $2
+		  AND refund_conversation_id = $3 AND refund_status = 'pending'`,
+		orderID, providerPaymentID, conversationID)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-
-	type expiredOrder struct {
-		orderID, listingID string
-		quantity           int
+	if tag.RowsAffected() == 0 {
+		return domain.ErrNotFound
 	}
-	expired := []expiredOrder{}
-	for rows.Next() {
-		var item expiredOrder
-		if err := rows.Scan(&item.orderID, &item.listingID, &item.quantity); err != nil {
-			return err
-		}
-		expired = append(expired, item)
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-
-	tx, err := r.pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(ctx)
-	for _, item := range expired {
-		if _, err = tx.Exec(ctx, `
-			UPDATE payment_orders SET status = 'expired', updated_at = now()
-			WHERE id = $1 AND status = 'pending_payment'`, item.orderID); err != nil {
-			return err
-		}
-		if _, err = tx.Exec(ctx, `
-			UPDATE bag_listings
-			SET quantity_remaining = quantity_remaining + $2,
-			    status = CASE WHEN status = 'sold_out' THEN 'published'::listing_status ELSE status END
-			WHERE id = $1`, item.listingID, item.quantity); err != nil {
-			return err
-		}
-	}
-	return tx.Commit(ctx)
+	return nil
 }

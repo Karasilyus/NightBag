@@ -7,12 +7,13 @@ import { businessService } from '../services/business.service';
 import { authService } from '../services/auth.service';
 import { resolveMediaUrl } from '../services/api';
 import { BUSINESS_CATEGORIES } from '../constants/businessCategories';
+import type { LegacyNavigation, LegacyRoute } from '../navigation/ExpoScreen';
 
 const QUANTITY_PRESETS = [1, 5, 10, 20];
 type ListingField = 'originalPrice' | 'price' | 'quantity' | 'pickupDate' | 'pickupStart' | 'pickupEnd';
 
-const CreateBagScreen = ({ route, navigation }: any) => {
-  const routeBusinessId = route?.params?.businessId;
+const CreateBagScreen = ({ route, navigation }: { navigation: LegacyNavigation; route: LegacyRoute }) => {
+  const routeBusinessId = typeof route.params.businessId === 'string' ? route.params.businessId : undefined;
   const [loadedBusinessId, setLoadedBusinessId] = useState<string | undefined>();
   const [businessLoadError, setBusinessLoadError] = useState('');
   const [businessLoadAttempt, setBusinessLoadAttempt] = useState(0);

@@ -1,9 +1,10 @@
 import React from 'react';
 import { View, Text, StyleSheet, Image, TouchableOpacity, Alert, ViewStyle } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import theme from '../constants/theme';
 import { favoritesService } from '../services/favorites.service';
+import { legacyHref } from '../navigation/ExpoScreen';
 
 interface SurpriseBagCardProps {
   id?: string;
@@ -41,7 +42,7 @@ const SurpriseBagCard: React.FC<SurpriseBagCardProps> = (props) => {
     webGrid = false,
     gridWidth = '48%',
   } = props;
-  const navigation = useNavigation<any>();
+  const router = useRouter();
   const [isSaved, setIsSaved] = React.useState(false);
   const [isFavoriteReady, setIsFavoriteReady] = React.useState(false);
   const [favoriteLoadFailed, setFavoriteLoadFailed] = React.useState(false);
@@ -109,7 +110,7 @@ const SurpriseBagCard: React.FC<SurpriseBagCardProps> = (props) => {
         isMapCard && styles.mapCard,
         isMapSidebarCard && styles.mapSidebarCard,
       ]}
-      onPress={() => navigation.navigate('BagDetails', props.id ? { listingId: props.id } : { bag: props })}
+      onPress={() => router.navigate(legacyHref('BagDetails', props.id ? { listingId: props.id } : { bag: props }))}
     >
       <View style={[
         styles.imageContainer,

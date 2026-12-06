@@ -17,8 +17,9 @@ import { Ionicons } from '@expo/vector-icons';
 import theme from '../constants/theme';
 import { authService } from '../services/auth.service';
 import { checkPasswordBreach, getPasswordStrengthScore } from '../services/password-security.service';
+import type { LegacyNavigation } from '../navigation/ExpoScreen';
 
-const PasswordResetScreen = ({ navigation }: any) => {
+const PasswordResetScreen = ({ navigation }: { navigation: LegacyNavigation }) => {
   const [hasSession, setHasSession] = useState<boolean | null>(null);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');

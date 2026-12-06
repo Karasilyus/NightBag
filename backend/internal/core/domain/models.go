@@ -217,6 +217,7 @@ type PaymentOrderStatus struct {
 	OrderID       string  `json:"order_id"`
 	Status        string  `json:"status"`
 	ReservationID *string `json:"reservation_id,omitempty"`
+	RefundStatus  string  `json:"refund_status,omitempty"`
 }
 
 type AdminDashboard struct {

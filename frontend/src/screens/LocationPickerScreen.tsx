@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, SafeAreaView, TouchableOpacity, Platform, Activ
 import { Ionicons } from '@expo/vector-icons';
 import theme from '../constants/theme';
 import { preferencesService } from '../services/preferences.service';
+import type { LegacyNavigation, LegacyRoute } from '../navigation/ExpoScreen';
 
 let MapView: any = View;
 let Marker: any = View;
@@ -12,16 +13,25 @@ if (Platform.OS !== 'web') {
   Marker = Maps.Marker;
 }
 
-const LocationPickerScreen = ({ navigation, route }: any) => {
+const LocationPickerScreen = ({ navigation, route }: { navigation: LegacyNavigation; route: LegacyRoute }) => {
+  const returnToBusiness = route.params.returnToBusiness === true;
+  const returnToProfile = route.params.returnToProfile === true;
+  const returnToMap = route.params.returnToMap === true;
+  const coordinate = route.params.initialCoordinate;
+  const initialCoordinate = typeof coordinate === 'object'
+    && coordinate !== null
+    && 'latitude' in coordinate
+    && 'longitude' in coordinate
+    && typeof coordinate.latitude === 'number'
+    && typeof coordinate.longitude === 'number'
+    ? { latitude: coordinate.latitude, longitude: coordinate.longitude }
+    : { latitude: 40.9845, longitude: 29.0260 };
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
-  const [selectedCoordinate, setSelectedCoordinate] = useState({
-    latitude: route?.params?.initialCoordinate?.latitude ?? 40.9845,
-    longitude: route?.params?.initialCoordinate?.longitude ?? 29.0260,
-  });
+  const [selectedCoordinate, setSelectedCoordinate] = useState(initialCoordinate);
 
   useEffect(() => {
-    if (route?.params?.returnToBusiness) return;
+    if (returnToBusiness) return;
     preferencesService.getPreferences()
       .then(({ location }) => {
         if (location) setSelectedCoordinate(location);
@@ -30,12 +40,12 @@ const LocationPickerScreen = ({ navigation, route }: any) => {
         setSaveError('Kayıtlı konum yüklenemedi.');
         console.error('Kayıtlı konum yüklenemedi:', error);
       });
-  }, [route?.params?.returnToBusiness]);
+  }, [returnToBusiness]);
 
   const handleConfirm = async () => {
     setIsSaving(true);
     try {
-      if (route?.params?.returnToBusiness) {
+      if (returnToBusiness) {
         await preferencesService.saveBusinessRegistrationLocation(selectedCoordinate);
         navigation.goBack();
         return;
@@ -47,7 +57,7 @@ const LocationPickerScreen = ({ navigation, route }: any) => {
           label: `${selectedCoordinate.latitude.toFixed(4)}, ${selectedCoordinate.longitude.toFixed(4)}`,
         },
       });
-      if (route?.params?.returnToProfile || route?.params?.returnToMap) {
+      if (returnToProfile || returnToMap) {
         navigation.goBack();
       } else {
         navigation.replace('MainFlow');
@@ -95,7 +105,7 @@ const LocationPickerScreen = ({ navigation, route }: any) => {
       <View style={styles.bottomSection}>
         {saveError ? <Text style={styles.infoText}>{saveError}</Text> : null}
         <Text style={styles.infoText}>
-          {route?.params?.returnToBusiness
+          {returnToBusiness
             ? 'Haritada işletmenin konumunu seç.'
             : 'Haritada istediğin konuma dokunarak seçim yapabilirsin.'}
         </Text>

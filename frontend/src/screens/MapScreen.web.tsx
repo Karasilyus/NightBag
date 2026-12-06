@@ -7,8 +7,9 @@ import SurpriseBagCard from '../components/SurpriseBagCard';
 import { bagService } from '../services/bag.service';
 import WebMapCanvas from '../components/web/WebMapCanvas';
 import { preferencesService, UserPreferences } from '../services/preferences.service';
+import type { LegacyNavigation } from '../navigation/ExpoScreen';
 
-const MapScreen = ({ navigation }: any) => {
+const MapScreen = ({ navigation }: { navigation: LegacyNavigation }) => {
   const { width } = useWindowDimensions();
   const isCompactMap = width < 700;
   const [bags, setBags] = useState<any[]>([]);

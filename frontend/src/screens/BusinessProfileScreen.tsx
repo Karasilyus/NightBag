@@ -12,7 +12,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect } from 'expo-router';
 import { isAxiosError } from 'axios';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
@@ -23,10 +23,11 @@ import type { BusinessProfileDetails } from '../services/profile.service';
 import { businessService } from '../services/business.service';
 import { preferencesService } from '../services/preferences.service';
 import { isValidOptionalPhone, normalizePhoneInput, PHONE_MAX_LENGTH } from '../utils/phone';
+import type { LegacyNavigation, LegacyRoute } from '../navigation/ExpoScreen';
 
-const BusinessProfileScreen = ({ navigation, route }: any) => {
-  const routeBusinessId = route?.params?.businessId;
-  const routeBusinessName = route?.params?.businessName;
+const BusinessProfileScreen = ({ navigation, route }: { navigation: LegacyNavigation; route: LegacyRoute }) => {
+  const routeBusinessId = typeof route.params.businessId === 'string' ? route.params.businessId : undefined;
+  const routeBusinessName = typeof route.params.businessName === 'string' ? route.params.businessName : undefined;
   const [businessId, setBusinessId] = useState(routeBusinessId || '');
   const [details, setDetails] = useState<BusinessProfileDetails>({
     name: routeBusinessName || '',

@@ -11,6 +11,7 @@ import { notificationsService } from '../services/notifications.service';
 import { NotificationPermissionResult } from '../services/notifications.types';
 import LegalDraftNotice from '../components/LegalDraftNotice';
 import { adminService, PageMetadata, UserComplaint } from '../services/admin.service';
+import type { LegacyNavigation } from '../navigation/ExpoScreen';
 
 const EMPTY_COMPLAINTS_PAGE: PageMetadata = {
   page: 1,
@@ -26,7 +27,7 @@ const complaintStatusLabel: Record<string, string> = {
   rejected: 'Reddedildi',
 };
 
-const ProfileScreen = ({ navigation }: any) => {
+const ProfileScreen = ({ navigation }: { navigation: LegacyNavigation }) => {
   const [user, setUser] = useState({ 
     id: '',
     fullName: 'Misafir', 

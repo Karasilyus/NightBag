@@ -5,11 +5,13 @@ import theme from '../constants/theme';
 import { notificationsService } from '../services/notifications.service';
 import { preferencesService } from '../services/preferences.service';
 import PickupCodeQrCard from '../components/PickupCodeQrCard';
+import { isReservation } from '../services/reservation.service';
+import type { LegacyNavigation, LegacyRoute } from '../navigation/ExpoScreen';
 
 const defaultBagImage = 'https://images.unsplash.com/photo-1509440159596-0249088772ff?q=80&w=1000&auto=format&fit=crop';
 
-const OrderSuccessScreen = ({ route, navigation }: any) => {
-  const reservation = route?.params?.reservation;
+const OrderSuccessScreen = ({ route, navigation }: { navigation: LegacyNavigation; route: LegacyRoute }) => {
+  const reservation = isReservation(route.params.reservation) ? route.params.reservation : null;
   const [reminderMessage, setReminderMessage] = useState('');
   const pickupCode = reservation?.code;
   const businessName = reservation?.businessName || 'İşletme bilgisi alınamadı';
@@ -90,7 +92,7 @@ const OrderSuccessScreen = ({ route, navigation }: any) => {
           <Text style={styles.subtitle}>Gerçek bir teslim alma kodu alınamadı. Rezervasyon durumunu kontrol et.</Text>
           <TouchableOpacity
             style={styles.primaryBtn}
-            onPress={() => navigation.navigate('MainFlow', { screen: 'Reservations' } as any)}
+            onPress={() => navigation.navigate('MainFlow', { screen: 'Reservations' })}
             accessibilityRole="button"
           >
             <Text style={styles.primaryBtnText}>Rezervasyonlarıma git</Text>
@@ -189,13 +191,13 @@ const OrderSuccessScreen = ({ route, navigation }: any) => {
 
       {/* Alt Butonlar */}
       <View style={styles.bottomBar}>
-        <TouchableOpacity style={styles.primaryBtn} onPress={() => navigation.navigate('MainFlow', { screen: 'Map' } as any)}>
+        <TouchableOpacity style={styles.primaryBtn} onPress={() => navigation.navigate('MainFlow', { screen: 'Map' })}>
           <Text style={styles.primaryBtnText}>Yol tarifi al</Text>
           <Ionicons name="navigate-outline" size={20} color={theme.COLORS.card} />
         </TouchableOpacity>
         <TouchableOpacity 
           style={styles.secondaryBtn}
-          onPress={() => navigation.navigate('MainFlow', { screen: 'Reservations' } as any)}
+          onPress={() => navigation.navigate('MainFlow', { screen: 'Reservations' })}
         >
           <Text style={styles.secondaryBtnText}>Rezervasyonlarına git</Text>
         </TouchableOpacity>

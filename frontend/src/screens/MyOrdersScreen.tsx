@@ -6,8 +6,9 @@ import { reservationService } from '../services/reservation.service';
 import { notificationsService } from '../services/notifications.service';
 import { adminService } from '../services/admin.service';
 import PickupCodeQrCard from '../components/PickupCodeQrCard';
+import type { LegacyNavigation } from '../navigation/ExpoScreen';
 
-const MyOrdersScreen = ({ navigation }: any) => {
+const MyOrdersScreen = ({ navigation }: { navigation: LegacyNavigation }) => {
   const { width } = useWindowDimensions();
   const isWebGrid = Platform.OS === 'web' && width >= 700;
   const webColumns = width >= 1440 ? 3 : width >= 1000 ? 2 : 1;

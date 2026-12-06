@@ -19,12 +19,19 @@ import theme from '../constants/theme';
 import { BUSINESS_CATEGORIES } from '../constants/businessCategories';
 import {
   adminService,
-  AdminBusinessReview,
-  AdminListParams,
-  PageMetadata,
-  ReservationAlert,
+  type AdminBusiness,
+  type AdminBusinessDraft,
+  type AdminBusinessStats,
+  type AdminComplaint,
+  type AdminDashboard,
+  type AdminBusinessReview,
+  type AdminListParams,
+  type AdminUser,
+  type PageMetadata,
+  type ReservationAlert,
 } from '../services/admin.service';
 import { authService } from '../services/auth.service';
+import type { LegacyNavigation } from '../navigation/ExpoScreen';
 
 type Tab = 'overview' | 'businesses' | 'users' | 'reviews' | 'complaints' | 'reservationAlerts';
 type AccountDateFilter = 'all' | '7days' | '30days' | 'thisMonth';
@@ -112,15 +119,15 @@ const accountPageParams = (
   ...getCreatedAtParams(dateFilter),
 });
 
-const AdminPanelScreen = ({ navigation }: any) => {
+const AdminPanelScreen = ({ navigation }: { navigation: Pick<LegacyNavigation, 'replace'> }) => {
   const { width } = useWindowDimensions();
   const [tab, setTab] = useState<Tab>('overview');
   const [loading, setLoading] = useState(true);
-  const [dashboard, setDashboard] = useState<any>(null);
-  const [businesses, setBusinesses] = useState<any[]>([]);
-  const [users, setUsers] = useState<any[]>([]);
+  const [dashboard, setDashboard] = useState<AdminDashboard | null>(null);
+  const [businesses, setBusinesses] = useState<AdminBusiness[]>([]);
+  const [users, setUsers] = useState<AdminUser[]>([]);
   const [businessReviews, setBusinessReviews] = useState<AdminBusinessReview[]>([]);
-  const [complaints, setComplaints] = useState<any[]>([]);
+  const [complaints, setComplaints] = useState<AdminComplaint[]>([]);
   const [businessPagination, setBusinessPagination] = useState(EMPTY_PAGE_METADATA);
   const [userPagination, setUserPagination] = useState(EMPTY_PAGE_METADATA);
   const [reviewPagination, setReviewPagination] = useState(EMPTY_PAGE_METADATA);
@@ -133,10 +140,10 @@ const AdminPanelScreen = ({ navigation }: any) => {
   const [accountDateFilter, setAccountDateFilter] = useState<AccountDateFilter>('all');
   const [accountSortOrder, setAccountSortOrder] = useState<AccountSortOrder>('newest');
   const [complaintStatusFilter, setComplaintStatusFilter] = useState<ComplaintStatusFilter>('all');
-  const [selectedBusiness, setSelectedBusiness] = useState<any>(null);
+  const [selectedBusiness, setSelectedBusiness] = useState<AdminBusiness | null>(null);
   const [editBusiness, setEditBusiness] = useState(false);
-  const [businessDraft, setBusinessDraft] = useState<any>(null);
-  const [stats, setStats] = useState<any>(null);
+  const [businessDraft, setBusinessDraft] = useState<AdminBusinessDraft | null>(null);
+  const [stats, setStats] = useState<AdminBusinessStats | null>(null);
   const [statsLoading, setStatsLoading] = useState(false);
   const [selectedUserIds, setSelectedUserIds] = useState<string[]>([]);
   const [bulkPasswordConfirmOpen, setBulkPasswordConfirmOpen] = useState(false);
@@ -145,7 +152,7 @@ const AdminPanelScreen = ({ navigation }: any) => {
   const [deletingReview, setDeletingReview] = useState(false);
   const [complaintToReject, setComplaintToReject] = useState('');
 
-  const openBusiness = async (item: any) => {
+  const openBusiness = async (item: AdminBusiness) => {
     setSelectedBusiness(item);
     setEditBusiness(false);
     setBusinessDraft({
@@ -174,6 +181,11 @@ const AdminPanelScreen = ({ navigation }: any) => {
     setSelectedBusiness(null);
     setEditBusiness(false);
   };
+
+  const updateBusinessDraft = (patch: Partial<AdminBusinessDraft>) => {
+    setBusinessDraft((current) => current ? { ...current, ...patch } : current);
+  };
+
   const load = async () => {
     setLoading(true);
     const alertsRequest = adminService.getReservationAlerts()
@@ -286,7 +298,7 @@ const AdminPanelScreen = ({ navigation }: any) => {
     navigation.replace('Welcome');
   };
 
-  const setApproval = async (business: any, status: 'approved' | 'rejected') => {
+  const setApproval = async (business: AdminBusiness, status: 'approved' | 'rejected') => {
     const reason = status === 'rejected' ? 'Bilgiler eksik veya doğrulanamadı.' : '';
     try {
       await adminService.setBusinessApproval(business.id, status, reason);
@@ -297,7 +309,7 @@ const AdminPanelScreen = ({ navigation }: any) => {
     }
   };
 
-  const toggleBan = async (user: any) => {
+  const toggleBan = async (user: AdminUser) => {
     try {
       await adminService.setUserBan(user.id, !user.is_banned);
       await load();
@@ -306,7 +318,7 @@ const AdminPanelScreen = ({ navigation }: any) => {
     }
   };
 
-  const forcePassword = async (user: any) => {
+  const forcePassword = async (user: AdminUser) => {
     try {
       await adminService.requirePasswordChange(user.id);
       await load();
@@ -316,7 +328,7 @@ const AdminPanelScreen = ({ navigation }: any) => {
     }
   };
 
-  const updateComplaintStatus = async (complaint: any, status: 'in_review' | 'resolved' | 'rejected') => {
+  const updateComplaintStatus = async (complaint: AdminComplaint, status: 'in_review' | 'resolved' | 'rejected') => {
     const note = status === 'in_review'
       ? 'Şikayet incelemeye alındı.'
       : status === 'rejected'
@@ -418,7 +430,7 @@ const AdminPanelScreen = ({ navigation }: any) => {
   const renderAccountFilters = (list: 'businesses' | 'users') => (
     <View style={styles.accountFilters}>
       <Text style={styles.filterLabel}>Kayıt tarihi</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+      <View style={styles.chipRow}>
         {ACCOUNT_DATE_FILTERS.map((filter) => (
           <TouchableOpacity
             key={filter.value}
@@ -436,7 +448,7 @@ const AdminPanelScreen = ({ navigation }: any) => {
             </Text>
           </TouchableOpacity>
         ))}
-      </ScrollView>
+      </View>
       <Text style={styles.filterLabel}>Sıralama</Text>
       <View style={styles.chipRow}>
         {([
@@ -497,16 +509,17 @@ const AdminPanelScreen = ({ navigation }: any) => {
     );
   };
 
-  const tabItems: { key: Tab; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
-    { key: 'overview', label: 'Genel', icon: 'grid-outline' },
-    { key: 'businesses', label: 'Firmalar', icon: 'storefront-outline' },
-    { key: 'users', label: 'Kullanıcılar', icon: 'people-outline' },
-    { key: 'reviews', label: 'Yorumlar', icon: 'star-outline' },
-    { key: 'complaints', label: 'Şikayetler', icon: 'chatbubbles-outline' },
-    { key: 'reservationAlerts', label: 'Rezervasyon uyarıları', icon: 'warning-outline' },
+  const tabItems: { key: Tab; label: string; mobileLabel: string; icon: keyof typeof Ionicons.glyphMap }[] = [
+    { key: 'overview', label: 'Genel', mobileLabel: 'Özet', icon: 'grid-outline' },
+    { key: 'businesses', label: 'Firmalar', mobileLabel: 'Firma', icon: 'storefront-outline' },
+    { key: 'users', label: 'Kullanıcılar', mobileLabel: 'Üye', icon: 'people-outline' },
+    { key: 'reviews', label: 'Yorumlar', mobileLabel: 'Yorum', icon: 'star-outline' },
+    { key: 'complaints', label: 'Şikayetler', mobileLabel: 'Şikayet', icon: 'chatbubbles-outline' },
+    { key: 'reservationAlerts', label: 'Rezervasyon uyarıları', mobileLabel: 'Uyarı', icon: 'warning-outline' },
   ];
 
   const railWidth = width >= 900 ? 220 : 72;
+  const compactHeader = width < 560;
   const showSearch = tab === 'businesses' || tab === 'users' || tab === 'reviews' || tab === 'complaints';
 
   return (
@@ -521,24 +534,33 @@ const AdminPanelScreen = ({ navigation }: any) => {
             {tabItems.map((item) => (
               <TouchableOpacity
                 key={item.key}
-                style={[styles.railTab, tab === item.key && styles.railTabActive]}
+                style={[styles.railTab, width < 900 && styles.railTabCompact, tab === item.key && styles.railTabActive]}
                 onPress={() => setTab(item.key)}
                 accessibilityRole="button"
                 accessibilityLabel={item.label}
               >
                 <Ionicons name={item.icon} size={22} color={tab === item.key ? theme.COLORS.primary : theme.COLORS.textSecondary} />
-                {width >= 900 && <Text style={[styles.railLabel, tab === item.key && styles.railLabelActive]}>{item.label}</Text>}
+                {width >= 900 ? (
+                  <Text style={[styles.railLabel, tab === item.key && styles.railLabelActive]}>{item.label}</Text>
+                ) : (
+                  <Text style={[styles.railLabelCompact, tab === item.key && styles.railLabelActive]}>{item.mobileLabel}</Text>
+                )}
               </TouchableOpacity>
             ))}
           </View>
-          <TouchableOpacity style={styles.logout} onPress={logout} accessibilityLabel="Çıkış yap">
+          <TouchableOpacity
+            style={[styles.logout, width < 900 && styles.logoutCompact]}
+            onPress={logout}
+            accessibilityRole="button"
+            accessibilityLabel="Çıkış yap"
+          >
             <Ionicons name="log-out-outline" size={21} color={theme.COLORS.error} />
-            {width >= 900 && <Text style={styles.logoutText}>Çıkış</Text>}
+            {width >= 900 ? <Text style={styles.logoutText}>Çıkış</Text> : <Text style={styles.logoutCompactText}>Çıkış</Text>}
           </TouchableOpacity>
         </View>
 
         <View style={styles.content}>
-          <View style={styles.header}>
+          <View style={[styles.header, compactHeader && styles.headerCompact]}>
             <View>
               <Text style={styles.eyebrow}>YÖNETİM PANELİ</Text>
               <Text style={styles.title}>
@@ -546,9 +568,9 @@ const AdminPanelScreen = ({ navigation }: any) => {
               </Text>
             </View>
             {showSearch && (
-              <View style={styles.searchGroup}>
+              <View style={[styles.searchGroup, compactHeader && styles.searchGroupCompact]}>
                 <TextInput
-                  style={styles.search}
+                  style={[styles.search, compactHeader && styles.searchCompact]}
                   value={query}
                   onChangeText={setQuery}
                   onSubmitEditing={() => refreshActiveList()}
@@ -585,7 +607,7 @@ const AdminPanelScreen = ({ navigation }: any) => {
                       ['bags_sold_month', 'Bu ay satılan', dashboard.bags_sold_month],
                       ['revenue_month', 'Aylık gelir', `${Number(dashboard.revenue_month).toLocaleString('tr-TR')} ₺`],
                     ].map(([key, label, value]) => (
-                      <View key={String(key)} style={styles.metricCard}>
+                      <View key={String(key)} style={[styles.metricCard, { width: width >= 900 ? '31%' : '47%' }]}>
                         <Text style={styles.metricValue}>{value}</Text>
                         <Text style={styles.metricLabel}>{label}</Text>
                       </View>
@@ -797,7 +819,7 @@ const AdminPanelScreen = ({ navigation }: any) => {
                   <Text style={styles.sectionTitle}>Şikayetler ({complaintPagination.total})</Text>
                   <View style={styles.complaintFilters}>
                     <Text style={styles.filterLabel}>Duruma göre böl</Text>
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+                    <View style={styles.chipRow}>
                       {COMPLAINT_STATUS_FILTERS.map((filter) => {
                         const selected = complaintStatusFilter === filter.value;
                         return (
@@ -818,7 +840,7 @@ const AdminPanelScreen = ({ navigation }: any) => {
                           </TouchableOpacity>
                         );
                       })}
-                    </ScrollView>
+                    </View>
                   </View>
                   <View style={styles.complaintHelp}>
                     <Ionicons name="information-circle-outline" size={18} color={theme.COLORS.primary} />
@@ -862,7 +884,7 @@ const AdminPanelScreen = ({ navigation }: any) => {
                             <Text style={styles.rowTitle}>Rezervasyon ve teslim alma geçmişi</Text>
                             {(item.review_history || []).length === 0
                               ? <Text style={styles.rowMeta}>Kayıt bulunamadı.</Text>
-                              : item.review_history.map((entry: any, index: number) => (
+                              : item.review_history?.map((entry, index) => (
                                 <Text key={index} style={styles.rowMeta}>
                                   {entry.business_name} · {entry.listing_title} · {entry.status === 'picked_up' ? 'Teslim alındı' : entry.status === 'pending_pickup' ? 'Rezerve edildi' : entry.status === 'cancelled' ? 'İptal edildi' : 'Teslim alınmadı'} · {entry.created_at}
                                 </Text>
@@ -878,7 +900,7 @@ const AdminPanelScreen = ({ navigation }: any) => {
                                   </TouchableOpacity>
                                 </View>
                               ) : (
-                                <TouchableOpacity style={styles.reviewButton} onPress={() => setReviewToDelete(item.review_id)}>
+                                <TouchableOpacity style={styles.reviewButton} onPress={() => setReviewToDelete(item.review_id ?? '')}>
                                   <Text style={styles.reviewText}>Yorumu kaldır</Text>
                                 </TouchableOpacity>
                               )
@@ -989,28 +1011,28 @@ const AdminPanelScreen = ({ navigation }: any) => {
                 <Text style={styles.modalMeta}>{selectedBusiness.owner_name} • {selectedBusiness.owner_email}</Text>
                 {editBusiness ? (
                   <>
-                    <TextInput style={styles.formInput} value={businessDraft?.name} onChangeText={(name) => setBusinessDraft((p:any) => ({...p,name}))} placeholder="Firma adı" />
+                    <TextInput style={styles.formInput} value={businessDraft?.name} onChangeText={(name) => updateBusinessDraft({ name })} placeholder="Firma adı" />
                     <Text style={styles.fieldLabel}>Kategori</Text>
                     <View style={styles.chipRow}>
                       {CATEGORY_OPTIONS.map((option) => (
                         <TouchableOpacity
                           key={option.value}
                           style={[styles.chip, businessDraft?.category === option.value && styles.chipActive]}
-                          onPress={() => setBusinessDraft((p:any) => ({...p,category: option.value}))}
+                          onPress={() => updateBusinessDraft({ category: option.value })}
                           accessibilityRole="button"
                         >
                           <Text style={[styles.chipText, businessDraft?.category === option.value && styles.chipTextActive]}>{option.label}</Text>
                         </TouchableOpacity>
                       ))}
                     </View>
-                    <TextInput style={[styles.formInput, styles.formTextArea]} multiline value={businessDraft?.description} onChangeText={(description) => setBusinessDraft((p:any) => ({...p,description}))} placeholder="Açıklama" />
-                    <TextInput style={styles.formInput} value={businessDraft?.address} onChangeText={(address) => setBusinessDraft((p:any) => ({...p,address}))} placeholder="Adres" />
-                    <TextInput style={styles.formInput} value={businessDraft?.district} onChangeText={(district) => setBusinessDraft((p:any) => ({...p,district}))} placeholder="İlçe" />
+                    <TextInput style={[styles.formInput, styles.formTextArea]} multiline value={businessDraft?.description} onChangeText={(description) => updateBusinessDraft({ description })} placeholder="Açıklama" />
+                    <TextInput style={styles.formInput} value={businessDraft?.address} onChangeText={(address) => updateBusinessDraft({ address })} placeholder="Adres" />
+                    <TextInput style={styles.formInput} value={businessDraft?.district} onChangeText={(district) => updateBusinessDraft({ district })} placeholder="İlçe" />
                     <View style={styles.coordRow}>
-                      <TextInput style={[styles.formInput, { flex: 1 }]} keyboardType="numbers-and-punctuation" value={businessDraft?.lat} onChangeText={(lat) => setBusinessDraft((p:any) => ({...p,lat}))} placeholder="Enlem" />
-                      <TextInput style={[styles.formInput, { flex: 1 }]} keyboardType="numbers-and-punctuation" value={businessDraft?.lon} onChangeText={(lon) => setBusinessDraft((p:any) => ({...p,lon}))} placeholder="Boylam" />
+                      <TextInput style={[styles.formInput, { flex: 1 }]} keyboardType="numbers-and-punctuation" value={businessDraft?.lat} onChangeText={(lat) => updateBusinessDraft({ lat })} placeholder="Enlem" />
+                      <TextInput style={[styles.formInput, { flex: 1 }]} keyboardType="numbers-and-punctuation" value={businessDraft?.lon} onChangeText={(lon) => updateBusinessDraft({ lon })} placeholder="Boylam" />
                     </View>
-                    <TextInput style={styles.formInput} value={businessDraft?.phone} onChangeText={(phone) => setBusinessDraft((p:any) => ({...p,phone}))} placeholder="Telefon" />
+                    <TextInput style={styles.formInput} value={businessDraft?.phone} onChangeText={(phone) => updateBusinessDraft({ phone })} placeholder="Telefon" />
                     <TouchableOpacity style={styles.primaryModalButton} onPress={saveBusiness}><Text style={styles.primaryModalText}>Kaydet</Text></TouchableOpacity>
                     <TouchableOpacity style={styles.editLink} onPress={() => setEditBusiness(false)}><Text style={styles.editLinkText}>Vazgeç</Text></TouchableOpacity>
                   </>
@@ -1030,8 +1052,8 @@ const AdminPanelScreen = ({ navigation }: any) => {
                     <Text style={styles.chartTitle}>Çanta türleri</Text>
                     {statsLoading ? <ActivityIndicator color={theme.COLORS.primary} /> : !stats || stats.bag_types.length === 0 ? (
                       <Text style={styles.chartEmpty}>Henüz teslim edilen çanta yok.</Text>
-                    ) : stats.bag_types.map((item: any) => {
-                      const max = Math.max(...stats.bag_types.map((s: any) => s.bags_sold), 1);
+                    ) : stats.bag_types.map((item) => {
+                      const max = Math.max(...stats.bag_types.map((s) => s.bags_sold), 1);
                       return (
                         <View key={item.category} style={styles.barRow}>
                           <Text style={styles.barLabel}>{CATEGORY_OPTIONS.find((option) => option.value === item.category)?.label ?? item.category}</Text>
@@ -1046,8 +1068,8 @@ const AdminPanelScreen = ({ navigation }: any) => {
                       <Text style={styles.chartEmpty}>İstatistikler yüklenemedi.</Text>
                     ) : (
                       <View style={styles.monthChart}>
-                        {stats.monthly.map((item: any) => {
-                          const max = Math.max(...stats.monthly.map((s: any) => s.revenue), 1);
+                        {stats.monthly.map((item) => {
+                          const max = Math.max(...stats.monthly.map((s) => s.revenue), 1);
                           return (
                             <View key={item.month} style={styles.monthCol}>
                               <Text style={styles.monthValue}>{Number(item.revenue) > 0 ? Math.round(item.revenue).toLocaleString('tr-TR') : ''}</Text>
@@ -1092,22 +1114,29 @@ const styles = StyleSheet.create({
   brandText: { fontSize: 18, fontWeight: '800', color: theme.COLORS.text },
   tabs: { width: '100%', alignItems: 'center', gap: 6, marginTop: 24 },
   railTab: { width: '82%', minHeight: 48, borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
+  railTabCompact: { minHeight: 56, flexDirection: 'column', gap: 2 },
   railTabActive: { backgroundColor: '#E8EFE6' },
   railLabel: { flex: 1, color: theme.COLORS.textSecondary, fontWeight: '600' },
+  railLabelCompact: { width: '100%', color: theme.COLORS.textSecondary, fontSize: 10, lineHeight: 12, fontWeight: '600', textAlign: 'center' },
   railLabelActive: { color: theme.COLORS.primary },
   logout: { marginTop: 'auto', width: '82%', minHeight: 48, borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  logoutCompact: { minHeight: 56, flexDirection: 'column', gap: 2 },
   logoutText: { color: theme.COLORS.error, fontWeight: '700' },
+  logoutCompactText: { color: theme.COLORS.error, fontSize: 10, lineHeight: 12, fontWeight: '700' },
   content: { flex: 1, minWidth: 0 },
   header: { minHeight: 92, backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: '#E4E7DF', paddingHorizontal: 24, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  headerCompact: { minHeight: 0, paddingHorizontal: 16, paddingVertical: 14, flexDirection: 'column', alignItems: 'stretch', gap: 10 },
   eyebrow: { fontSize: 10, letterSpacing: 1.2, color: theme.COLORS.textSecondary, fontWeight: '800', marginBottom: 3 },
   title: { fontSize: 24, color: theme.COLORS.text, fontWeight: '800' },
   search: { width: Platform.OS === 'web' ? 260 : 150, height: 42, borderRadius: 12, borderWidth: 1, borderColor: '#DDE2D8', backgroundColor: '#FAFBF8', paddingHorizontal: 12, color: theme.COLORS.text },
+  searchCompact: { width: 'auto', flex: 1, minWidth: 0 },
   searchGroup: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  searchGroupCompact: { width: '100%' },
   searchButton: { width: 42, height: 42, borderRadius: 12, borderWidth: 1, borderColor: '#DDE2D8', backgroundColor: '#FAFBF8', alignItems: 'center', justifyContent: 'center' },
   loader: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   scroll: { padding: 20, gap: 16 },
   metricGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  metricCard: { width: Platform.OS === 'web' ? '31%' : '47%', minWidth: 135, flexGrow: 1, backgroundColor: '#FFFFFF', borderRadius: 14, borderWidth: 1, borderColor: '#E4E7DF', padding: 16 },
+  metricCard: { minWidth: 120, flexGrow: 1, backgroundColor: '#FFFFFF', borderRadius: 14, borderWidth: 1, borderColor: '#E4E7DF', padding: 16 },
   metricValue: { fontSize: 24, fontWeight: '800', color: theme.COLORS.primary, marginBottom: 4 },
   metricLabel: { color: theme.COLORS.textSecondary, fontSize: 12, fontWeight: '600' },
   sectionCard: { backgroundColor: '#FFFFFF', borderRadius: 14, borderWidth: 1, borderColor: '#E4E7DF', overflow: 'hidden' },
@@ -1168,7 +1197,7 @@ const styles = StyleSheet.create({
   complaintTargetLabel: { width: 44, fontSize: 11, fontWeight: '700', color: theme.COLORS.textSecondary },
   complaintTargetName: { flex: 1, fontSize: 12, fontWeight: '700', color: theme.COLORS.text },
   fieldLabel: { marginTop: 12, fontSize: 12, fontWeight: '700', color: theme.COLORS.textSecondary },
-  chipRow: { flexDirection: 'row', gap: 8, marginTop: 8 },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 },
   chip: { minHeight: 40, paddingHorizontal: 16, borderRadius: 20, borderWidth: 1, borderColor: theme.COLORS.border, alignItems: 'center', justifyContent: 'center' },
   chipActive: { backgroundColor: theme.COLORS.primary, borderColor: theme.COLORS.primary },
   chipText: { color: theme.COLORS.text, fontWeight: '700' },

@@ -1,17 +1,18 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, StyleSheet, ScrollView, TextInput, TouchableOpacity, SafeAreaView, ActivityIndicator, Alert, Platform, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect } from 'expo-router';
 import theme from '../constants/theme';
 import { BUSINESS_CATEGORIES } from '../constants/businessCategories';
 import SurpriseBagCard from '../components/SurpriseBagCard';
 import { bagService } from '../services/bag.service';
 import { preferencesService, UserPreferences } from '../services/preferences.service';
 import DistanceSlider from '../components/DistanceSlider';
+import type { LegacyNavigation } from '../navigation/ExpoScreen';
 
 const CATEGORIES = ['Tümü', ...BUSINESS_CATEGORIES.map((category) => category.label), 'Yemek'];
 
-const HomeScreen = ({ navigation }: any) => {
+const HomeScreen = ({ navigation }: { navigation: LegacyNavigation }) => {
   const [activeCategory, setActiveCategory] = useState('Tümü');
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');

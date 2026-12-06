@@ -26,6 +26,7 @@ func NewPaymentHandler(service *services.PaymentService, authSvc *services.AuthS
 func (h *PaymentHandler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/payments/checkout", h.auth(h.startCheckout))
 	mux.HandleFunc("GET /api/v1/payments/{orderID}", h.auth(h.status))
+	mux.HandleFunc("GET /api/v1/payments/iyzico/status/{token}", h.statusByToken)
 	mux.HandleFunc("POST /api/v1/payments/iyzico/callback", h.callback)
 	mux.HandleFunc("GET /api/v1/payments/iyzico/callback", h.callback)
 	mux.HandleFunc("GET /api/v1/payments/iyzico/form/{token}", h.checkoutForm)
@@ -48,9 +49,10 @@ func (h *PaymentHandler) auth(next func(http.ResponseWriter, *http.Request, stri
 
 func (h *PaymentHandler) startCheckout(w http.ResponseWriter, r *http.Request, userID string) {
 	var req struct {
-		ListingID     string `json:"listing_id"`
-		Quantity      int    `json:"quantity"`
-		AcceptedTerms bool   `json:"accepted_terms"`
+		ListingID      string `json:"listing_id"`
+		Quantity       int    `json:"quantity"`
+		AcceptedTerms  bool   `json:"accepted_terms"`
+		ClientPlatform string `json:"client_platform"`
 	}
 	if !decode(w, r, &req) {
 		return
@@ -62,7 +64,15 @@ func (h *PaymentHandler) startCheckout(w http.ResponseWriter, r *http.Request, u
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "listing_id geçerli bir UUID olmalı"})
 		return
 	}
-	result, err := h.service.StartCheckout(r.Context(), userID, req.ListingID, req.Quantity, req.AcceptedTerms, clientIP(r))
+	platform := strings.TrimSpace(req.ClientPlatform)
+	if platform == "" {
+		platform = "native"
+	}
+	if platform != "native" && platform != "web" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "client_platform native veya web olmalı"})
+		return
+	}
+	result, err := h.service.StartCheckout(r.Context(), userID, req.ListingID, req.Quantity, req.AcceptedTerms, clientIP(r), platform)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -76,6 +86,20 @@ func (h *PaymentHandler) status(w http.ResponseWriter, r *http.Request, userID s
 		return
 	}
 	result, err := h.service.Status(r.Context(), userID, orderID)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (h *PaymentHandler) statusByToken(w http.ResponseWriter, r *http.Request) {
+	token := strings.TrimSpace(r.PathValue("token"))
+	if token == "" || len(token) > 255 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "ödeme token'ı geçersiz"})
+		return
+	}
+	result, err := h.service.StatusByToken(r.Context(), token)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -151,17 +175,33 @@ func (h *PaymentHandler) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	status := "failed"
-	if err := h.service.HandleCallbackToken(r.Context(), token); err == nil {
+	callbackErr := h.service.HandleCallbackToken(r.Context(), token)
+	if callbackErr == nil {
 		status = "success"
+	} else if errors.Is(callbackErr, domain.ErrPaymentRefunded) {
+		status = "refunded"
+	} else if errors.Is(callbackErr, domain.ErrRefundPending) {
+		status = "refund_pending"
+	} else if errors.Is(callbackErr, domain.ErrRefundFailed) || errors.Is(callbackErr, domain.ErrRefundNotRetryable) {
+		status = "refund_failed"
 	}
 
-	appReturnURL := strings.TrimSpace(os.Getenv("IYZICO_APP_RETURN_URL"))
-	if appReturnURL == "" {
-		appReturnURL = "nightbag://payment/complete"
+	returnPlatform := r.URL.Query().Get("platform")
+	returnURLValue := strings.TrimSpace(os.Getenv("IYZICO_APP_RETURN_URL"))
+	if returnPlatform == "web" {
+		returnURLValue = strings.TrimSpace(os.Getenv("IYZICO_WEB_RETURN_URL"))
 	}
-	redirectURL, parseErr := url.Parse(appReturnURL)
-	if parseErr != nil {
-		redirectURL, _ = url.Parse("nightbag://payment/complete")
+	if returnURLValue == "" {
+		if returnPlatform == "web" {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "IYZICO_WEB_RETURN_URL yapılandırılmamış"})
+			return
+		}
+		returnURLValue = "nightbag://payment/complete"
+	}
+	redirectURL, parseErr := url.Parse(returnURLValue)
+	if parseErr != nil || redirectURL.Scheme == "" || (returnPlatform == "web" && ((redirectURL.Scheme != "https" && redirectURL.Scheme != "http") || redirectURL.Host == "")) {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "ödeme dönüş adresi geçersiz"})
+		return
 	}
 	query := redirectURL.Query()
 	query.Set("token", token)

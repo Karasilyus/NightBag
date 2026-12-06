@@ -5,6 +5,7 @@ import * as Location from 'expo-location';
 import theme from '../constants/theme';
 import { preferencesService } from '../services/preferences.service';
 import { authService } from '../services/auth.service';
+import type { LegacyNavigation } from '../navigation/ExpoScreen';
 
 const showMessage = (title: string, message: string) => {
   if (Platform.OS === 'web') {
@@ -14,7 +15,7 @@ const showMessage = (title: string, message: string) => {
   }
 };
 
-const WelcomeScreen = ({ navigation }: any) => {
+const WelcomeScreen = ({ navigation }: { navigation: LegacyNavigation }) => {
   const [isLoadingLocation, setIsLoadingLocation] = useState(false);
   const [checkingSession, setCheckingSession] = useState(true);
   const [sessionError, setSessionError] = useState('');

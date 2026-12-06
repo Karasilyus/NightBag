@@ -1,10 +1,11 @@
 import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, Image, Modal, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import theme from '../constants/theme';
 import { companyService } from '../services/company.service';
 import type { Company } from '../services/company.service';
+import type { LegacyNavigation } from '../navigation/ExpoScreen';
 
 type SortBy = 'name' | 'rating' | 'review_count';
 
@@ -14,7 +15,7 @@ const sortOptions: { value: SortBy; label: string; description: string }[] = [
   { value: 'review_count', label: 'Yorum sayısına göre', description: 'En çok yorum alan önce' },
 ];
 
-export default function CompanyDirectoryScreen({ navigation }: any) {
+export default function CompanyDirectoryScreen({ navigation }: { navigation: LegacyNavigation }) {
   const [companies, setCompanies] = useState<Company[]>([]);
   const [query, setQuery] = useState('');
   const [sortBy, setSortBy] = useState<SortBy>('name');

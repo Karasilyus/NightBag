@@ -49,6 +49,7 @@ services:
       IYZICO_BASE_URL: "${IYZICO_BASE_URL:-https://sandbox-api.iyzipay.com}"
       IYZICO_CALLBACK_URL: "${IYZICO_CALLBACK_URL:-https://${DOMAIN:?Set DOMAIN in .env.production}/api/v1/payments/iyzico/callback}"
       IYZICO_APP_RETURN_URL: "${IYZICO_APP_RETURN_URL:-nightbag://payment/complete}"
+      IYZICO_WEB_RETURN_URL: "${IYZICO_WEB_RETURN_URL:-https://${DOMAIN:?Set DOMAIN in .env.production}/payment/complete}"
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1"]
       interval: 5s

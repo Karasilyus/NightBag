@@ -3,13 +3,14 @@ import { View, Text, StyleSheet, ScrollView, Image, TouchableOpacity, SafeAreaVi
 import { Ionicons } from '@expo/vector-icons';
 import theme from '../constants/theme';
 import { favoritesService } from '../services/favorites.service';
-import { bagService } from '../services/bag.service';
+import { bagService, isBag, type Bag } from '../services/bag.service';
 import { adminService } from '../services/admin.service';
+import type { LegacyNavigation, LegacyRoute } from '../navigation/ExpoScreen';
 
-const BagDetailScreen = ({ route, navigation }: any) => {
-  const bag = route.params?.bag;
-  const listingId = route.params?.listingId;
-  const openReviews = route.params?.openReviews === true;
+const BagDetailScreen = ({ route, navigation }: { navigation: LegacyNavigation; route: LegacyRoute }) => {
+  const bag = isBag(route.params.bag) ? route.params.bag : null;
+  const listingId = typeof route.params.listingId === 'string' ? route.params.listingId : undefined;
+  const openReviews = route.params.openReviews === true;
   if (bag) return <BagDetailContent bag={bag} navigation={navigation} openReviews={openReviews} />;
   if (listingId) return <NotificationBagDetail key={listingId} listingId={listingId} navigation={navigation} openReviews={openReviews} />;
 
@@ -24,8 +25,12 @@ const BagDetailScreen = ({ route, navigation }: any) => {
   );
 };
 
-const NotificationBagDetail = ({ listingId, navigation, openReviews }: any) => {
-  const [bag, setBag] = useState<any>(null);
+const NotificationBagDetail = ({ listingId, navigation, openReviews }: {
+  listingId: string;
+  navigation: LegacyNavigation;
+  openReviews: boolean;
+}) => {
+  const [bag, setBag] = useState<Bag | null>(null);
   const [loadError, setLoadError] = useState('');
   const [retryCount, setRetryCount] = useState(0);
 
@@ -71,7 +76,11 @@ const NotificationBagDetail = ({ listingId, navigation, openReviews }: any) => {
   );
 };
 
-const BagDetailContent = ({ bag, navigation, openReviews = false }: any) => {
+const BagDetailContent = ({ bag, navigation, openReviews = false }: {
+  bag: Bag;
+  navigation: LegacyNavigation;
+  openReviews?: boolean;
+}) => {
   const contentTags: string[] = Array.isArray(bag?.contentTags)
     ? bag.contentTags.filter((tag: unknown): tag is string => typeof tag === 'string' && tag.trim().length > 0)
     : [];

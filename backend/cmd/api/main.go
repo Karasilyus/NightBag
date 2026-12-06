@@ -92,6 +92,7 @@ func main() {
 	}
 	defer pool.Close()
 
+	paymentRepo := repository.NewPaymentRepository(pool)
 	go func() {
 		t := time.NewTicker(5 * time.Minute)
 		defer t.Stop()
@@ -128,24 +129,7 @@ func main() {
 					WHERE l.id = e.listing_id`); err != nil {
 					log.Printf("expire job: %v", err)
 				}
-				if _, err := pool.Exec(ctx, `
-					WITH expired AS (
-						SELECT id, listing_id, quantity
-						FROM payment_orders
-						WHERE status = 'pending_payment' AND expires_at <= now()
-						FOR UPDATE
-					),
-					returned AS (
-						UPDATE bag_listings l
-						SET quantity_remaining = l.quantity_remaining + e.quantity,
-						    status = CASE WHEN l.status = 'sold_out' THEN 'published'::listing_status ELSE l.status END
-						FROM expired e
-						WHERE l.id = e.listing_id
-					)
-					UPDATE payment_orders po
-					SET status = 'expired', updated_at = now()
-					FROM expired e
-					WHERE po.id = e.id`); err != nil {
+				if err := paymentRepo.ExpirePending(ctx); err != nil {
 					log.Printf("payment expire job: %v", err)
 				}
 			}
@@ -154,7 +138,6 @@ func main() {
 
 	repo := repository.NewBagRepository(pool)
 	adminRepo := repository.NewAdminRepository(pool)
-	paymentRepo := repository.NewPaymentRepository(pool)
 	svc := services.NewBagService(repo)
 	authSvc := services.NewAuthService(repo, authSecret)
 	paymentService := services.NewPaymentService(paymentRepo)

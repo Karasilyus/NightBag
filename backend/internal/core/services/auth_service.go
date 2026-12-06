@@ -19,6 +19,8 @@ import (
 	"time"
 
 	"nightbag/internal/core/domain"
+
+	"github.com/wneessen/zxcvbn-go"
 )
 
 const (
@@ -96,6 +98,10 @@ func verifyPassword(pw, stored string) bool {
 func passwordHashNeedsRehash(stored string) bool {
 	iter, _, _, _ := parsePasswordHash(stored)
 	return iter < pbkdf2Iter
+}
+
+func passwordMeetsStrengthPolicy(password string) bool {
+	return zxcvbn.PasswordStrength(password, nil).Score >= 3
 }
 
 // ---------- imzalı token (HMAC-SHA256, harici kütüphane yok) ----------
@@ -183,8 +189,12 @@ func (s *AuthService) Register(ctx context.Context, in domain.RegisterInput) (*d
 		return nil, invalid("ad soyad zorunlu (en fazla 100 karakter)")
 	case !emailPattern.MatchString(in.Email) || len(in.Email) > 254:
 		return nil, invalid("geçerli bir e-posta girin")
-	case len(in.Password) < minPasswordLen || len(in.Password) > maxPasswordLen:
+	case len(in.Password) < minPasswordLen:
 		return nil, invalid("şifre en az %d karakter olmalı", minPasswordLen)
+	case len(in.Password) > maxPasswordLen:
+		return nil, invalid("şifre en fazla %d karakter olabilir", maxPasswordLen)
+	case !passwordMeetsStrengthPolicy(in.Password):
+		return nil, invalid("şifre gücü en az “Güçlü” olmalı")
 	case in.Role != domain.RoleCustomer && in.Role != domain.RoleBusinessOwner:
 		return nil, invalid("rol customer veya business_owner olmalı")
 	}
@@ -321,8 +331,14 @@ func (s *AuthService) UpdateUserProfile(ctx context.Context, userID, fullName, p
 }
 
 func (s *AuthService) ChangePassword(ctx context.Context, userID, currentPassword, newPassword string) (*domain.AuthResult, error) {
-	if len(newPassword) < minPasswordLen || len(newPassword) > maxPasswordLen {
+	if len(newPassword) < minPasswordLen {
 		return nil, invalid("şifre en az %d karakter olmalı", minPasswordLen)
+	}
+	if len(newPassword) > maxPasswordLen {
+		return nil, invalid("şifre en fazla %d karakter olabilir", maxPasswordLen)
+	}
+	if !passwordMeetsStrengthPolicy(newPassword) {
+		return nil, invalid("şifre gücü en az “Güçlü” olmalı")
 	}
 	hash, err := s.repo.GetPasswordHash(ctx, userID)
 	if err != nil {

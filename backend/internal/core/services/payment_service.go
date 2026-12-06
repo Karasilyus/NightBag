@@ -23,12 +23,13 @@ import (
 )
 
 type PaymentService struct {
-	repo        *repository.PaymentRepository
-	apiKey      string
-	secretKey   string
-	baseURL     string
-	callbackURL string
-	httpClient  *http.Client
+	repo         *repository.PaymentRepository
+	apiKey       string
+	secretKey    string
+	baseURL      string
+	callbackURL  string
+	httpClient   *http.Client
+	webReturnURL string
 }
 
 type IyzicoHTTPError struct {
@@ -57,9 +58,10 @@ func NewPaymentService(repo *repository.PaymentRepository) *PaymentService {
 	if callbackURL == "" {
 		callbackURL = "http://localhost:8080/api/v1/payments/iyzico/callback"
 	}
+	webReturnURL := strings.TrimSpace(os.Getenv("IYZICO_WEB_RETURN_URL"))
 	return &PaymentService{
 		repo: repo, apiKey: os.Getenv("IYZICO_API_KEY"), secretKey: os.Getenv("IYZICO_SECRET_KEY"),
-		baseURL: baseURL, callbackURL: callbackURL,
+		baseURL: baseURL, callbackURL: callbackURL, webReturnURL: webReturnURL,
 		httpClient: &http.Client{Timeout: 15 * time.Second},
 	}
 }
@@ -157,11 +159,40 @@ func splitName(name string) (string, string) {
 	return parts[0], strings.Join(parts[1:], " ")
 }
 
-func (s *PaymentService) StartCheckout(ctx context.Context, userID, listingID string, quantity int, acceptedTerms bool, buyerIP string) (*domain.CheckoutInitResult, error) {
+func (s *PaymentService) callbackURLForPlatform(platform string) (string, error) {
+	if platform == "" {
+		platform = "native"
+	}
+	if platform != "native" && platform != "web" {
+		return "", fmt.Errorf("%w: ödeme platformu geçersiz", domain.ErrInvalidInput)
+	}
+	if platform == "native" {
+		return s.callbackURL, nil
+	}
+
+	returnURL, err := url.Parse(s.webReturnURL)
+	if err != nil || (returnURL.Scheme != "https" && returnURL.Scheme != "http") || returnURL.Host == "" {
+		return "", fmt.Errorf("%w: IYZICO_WEB_RETURN_URL geçerli bir HTTP(S) adresi olmalı", domain.ErrPaymentProvider)
+	}
+	callbackURL, err := url.Parse(s.callbackURL)
+	if err != nil || callbackURL.Scheme == "" || callbackURL.Host == "" {
+		return "", fmt.Errorf("%w: IYZICO_CALLBACK_URL geçerli bir adres olmalı", domain.ErrPaymentProvider)
+	}
+	query := callbackURL.Query()
+	query.Set("platform", "web")
+	callbackURL.RawQuery = query.Encode()
+	return callbackURL.String(), nil
+}
+
+func (s *PaymentService) StartCheckout(ctx context.Context, userID, listingID string, quantity int, acceptedTerms bool, buyerIP, clientPlatform string) (*domain.CheckoutInitResult, error) {
 	if s.apiKey == "" || s.secretKey == "" {
 		return nil, fmt.Errorf("%w: IYZICO_API_KEY ve IYZICO_SECRET_KEY ortam değişkenleri tanımlanmalı", domain.ErrPaymentProvider)
 	}
-	order, err := s.repo.CreatePendingPayment(ctx, userID, listingID, quantity, acceptedTerms)
+	callbackURL, err := s.callbackURLForPlatform(clientPlatform)
+	if err != nil {
+		return nil, err
+	}
+	order, err := s.repo.CreatePendingPayment(ctx, userID, listingID, quantity, acceptedTerms, buyerIP)
 	if err != nil {
 		return nil, err
 	}
@@ -171,7 +202,7 @@ func (s *PaymentService) StartCheckout(ctx context.Context, userID, listingID st
 		"locale": "tr", "conversationId": order.ConversationID,
 		"price": priceStr, "paidPrice": priceStr, "currency": "TRY",
 		"basketId": order.OrderID, "paymentGroup": "PRODUCT",
-		"callbackUrl": s.callbackURL,
+		"callbackUrl": callbackURL,
 		"buyer": map[string]any{
 			"id": "NB-" + userID, "name": name, "surname": surname,
 			"gsmNumber": "+905350000000", "email": order.BuyerEmail,
@@ -241,7 +272,30 @@ func (s *PaymentService) HandleCallbackToken(ctx context.Context, token string) 
 		return err
 	}
 	paid := detail.Status == "success" && strings.EqualFold(detail.PaymentStatus, "SUCCESS")
-	return s.repo.FinalizeByToken(ctx, token, detail.PaymentID, paid, string(responseBody))
+	latePayment, err := s.repo.FinalizeByToken(ctx, token, detail.PaymentID, paid, string(responseBody))
+	if err != nil {
+		return err
+	}
+	if !paid {
+		return domain.ErrPaymentRejected
+	}
+	if latePayment == nil {
+		return nil
+	}
+	if latePayment.Refund == nil {
+		switch latePayment.Status {
+		case "refunded":
+			return domain.ErrPaymentRefunded
+		case "pending", "unknown":
+			return domain.ErrRefundPending
+		default:
+			return domain.ErrRefundNotRetryable
+		}
+	}
+	if err := s.submitRefund(ctx, latePayment.Refund, true); err != nil {
+		return err
+	}
+	return domain.ErrPaymentRefunded
 }
 
 func (s *PaymentService) CancelReservation(ctx context.Context, userID, reservationID, clientIP string) error {
@@ -249,12 +303,16 @@ func (s *PaymentService) CancelReservation(ctx context.Context, userID, reservat
 	if err != nil || refund == nil {
 		return err
 	}
+	refund.IP = clientIP
+	return s.submitRefund(ctx, refund, false)
+}
 
+func (s *PaymentService) submitRefund(ctx context.Context, refund *repository.ReservationRefund, expiredPayment bool) error {
 	payload := map[string]any{
 		"locale": "tr", "conversationId": refund.ConversationID,
 		"paymentId": refund.PaymentID,
 		"price":     fmt.Sprintf("%.2f", refund.Amount),
-		"currency":  "TRY", "ip": clientIP,
+		"currency":  "TRY", "ip": refund.IP,
 	}
 	responseBody, err := s.request(ctx, "/v2/payment/refund", payload)
 	if err != nil {
@@ -309,14 +367,24 @@ func (s *PaymentService) CancelReservation(ctx context.Context, userID, reservat
 		}
 		return domain.ErrRefundPending
 	}
-	if err := s.repo.CompleteRefund(ctx, refund.OrderID, refund.ConversationID, refund.PaymentID); err != nil {
-		return fmt.Errorf("%w: iade tamamlandı ancak rezervasyon güncellenemedi", domain.ErrRefundPending)
+	var completeErr error
+	if expiredPayment {
+		completeErr = s.repo.CompleteExpiredPaymentRefund(ctx, refund.OrderID, refund.ConversationID, refund.PaymentID)
+	} else {
+		completeErr = s.repo.CompleteRefund(ctx, refund.OrderID, refund.ConversationID, refund.PaymentID)
+	}
+	if completeErr != nil {
+		return fmt.Errorf("%w: iyzico iadesi tamamlandı ancak veritabanı güncellenemedi", domain.ErrRefundPending)
 	}
 	return nil
 }
 
 func (s *PaymentService) Status(ctx context.Context, userID, orderID string) (*domain.PaymentOrderStatus, error) {
 	return s.repo.GetStatus(ctx, userID, orderID)
+}
+
+func (s *PaymentService) StatusByToken(ctx context.Context, token string) (*domain.PaymentOrderStatus, error) {
+	return s.repo.GetStatusByToken(ctx, token)
 }
 
 func (s *PaymentService) CheckoutForm(ctx context.Context, token string) (string, error) {

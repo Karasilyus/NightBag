@@ -2,7 +2,10 @@ module nightbag
 
 go 1.25.11
 
-require github.com/jackc/pgx/v5 v5.11.0
+require (
+	github.com/jackc/pgx/v5 v5.11.0
+	github.com/wneessen/zxcvbn-go v0.2.0
+)
 
 require (
 	github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc // indirect

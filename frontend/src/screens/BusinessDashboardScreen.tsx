@@ -6,8 +6,9 @@ import { BUSINESS_CATEGORIES } from '../constants/businessCategories';
 import { businessService } from '../services/business.service';
 import { authService } from '../services/auth.service';
 import PickupCodeScannerModal from '../components/PickupCodeScannerModal';
+import type { LegacyNavigation } from '../navigation/ExpoScreen';
 
-const BusinessDashboardScreen = ({ navigation }: any) => {
+const BusinessDashboardScreen = ({ navigation }: { navigation: LegacyNavigation }) => {
   const [data, setData] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState('');

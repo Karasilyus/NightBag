@@ -7,7 +7,8 @@ import { preferencesService } from '../services/preferences.service';
 import { checkPasswordBreach, getPasswordStrengthScore } from '../services/password-security.service';
 import LegalDraftNotice from '../components/LegalDraftNotice';
 import { BUSINESS_CATEGORIES } from '../constants/businessCategories';
-const AuthScreen = ({ navigation }: any) => {
+import type { LegacyNavigation } from '../navigation/ExpoScreen';
+const AuthScreen = ({ navigation }: { navigation: LegacyNavigation }) => {
   const [isLogin, setIsLogin] = useState(true);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');

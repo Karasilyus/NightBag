@@ -1,8 +1,41 @@
 import { apiClient, resolveMediaUrl } from './api';
 import { BUSINESS_CATEGORIES } from '../constants/businessCategories';
 
+export interface Bag {
+  id: string;
+  businessId: string;
+  businessName: string;
+  bagType: string;
+  category: string;
+  distance: string;
+  timeInfo: string;
+  price: number;
+  originalPrice: number;
+  imageUrl: string;
+  remainingBags: number;
+  coordinate: { latitude: number; longitude: number };
+  description?: string;
+  contentTags: string[];
+  allergenNote?: string;
+  status?: string;
+  rating?: number;
+  reviewCount?: number;
+  listingRating?: number;
+  listingReviewCount?: number;
+}
+
+export const isBag = (value: unknown): value is Bag => {
+  if (typeof value !== 'object' || value === null) return false;
+  const bag = value as Record<string, unknown>;
+  return typeof bag.id === 'string'
+    && typeof bag.businessId === 'string'
+    && typeof bag.businessName === 'string'
+    && typeof bag.bagType === 'string'
+    && typeof bag.price === 'number';
+};
+
 // Backend'den dönen Listing tipini frontend'in beklediği formata dönüştürür.
-export const mapListingToBag = (listing: any) => ({
+export const mapListingToBag = (listing: any): Bag => ({
   id: listing.id,
   businessName: listing.business_name,
   bagType: listing.title,
@@ -55,7 +88,7 @@ export const bagService = {
     lon: number = 29.0260,
     radius: number = 5000,
     sort: '' | 'rating' = ''
-  ): Promise<{ data: any[] }> => {
+  ): Promise<{ data: Bag[] }> => {
     const response = await apiClient.get('/listings/nearby', {
       params: {
         lat,
@@ -77,7 +110,7 @@ export const bagService = {
    * Tek bir çanta ilanının detayını getirir.
    * BagDetailScreen'de kullanılır.
    */
-  getBagDetail: async (id: string): Promise<any> => {
+  getBagDetail: async (id: string): Promise<Bag> => {
     const response = await apiClient.get(`/listings/${id}`);
     return mapListingToBag(response.data);
   },

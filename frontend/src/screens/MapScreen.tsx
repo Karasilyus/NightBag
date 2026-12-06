@@ -6,8 +6,9 @@ import theme from '../constants/theme';
 import SurpriseBagCard from '../components/SurpriseBagCard';
 import { bagService } from '../services/bag.service';
 import { preferencesService, UserPreferences } from '../services/preferences.service';
+import type { LegacyNavigation } from '../navigation/ExpoScreen';
 
-const MapScreen = ({ navigation }: any) => {
+const MapScreen = ({ navigation }: { navigation: LegacyNavigation }) => {
   const mapRef = useRef<MapView>(null);
   const [bags, setBags] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);

@@ -4,9 +4,10 @@ import { Ionicons } from '@expo/vector-icons';
 import theme from '../constants/theme';
 import ReviewSection from '../components/ReviewSection';
 import { companyService, Company } from '../services/company.service';
+import type { LegacyNavigation, LegacyRoute } from '../navigation/ExpoScreen';
 
-export default function CompanyDetailScreen({ route, navigation }: any) {
-  const id = route.params.businessId as string;
+export default function CompanyDetailScreen({ route, navigation }: { navigation: LegacyNavigation; route: LegacyRoute }) {
+  const id = typeof route.params.businessId === 'string' ? route.params.businessId : '';
   const [company, setCompany] = useState<Company | null>(null);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);

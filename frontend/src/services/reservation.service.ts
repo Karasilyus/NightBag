@@ -2,8 +2,41 @@ import { apiClient, resolveMediaUrl } from './api';
 
 const defaultBagImage = 'https://images.unsplash.com/photo-1509440159596-0249088772ff?q=80&w=1000&auto=format&fit=crop';
 
+export interface Reservation {
+  id: string;
+  listingId: string;
+  businessId: string;
+  businessName: string;
+  businessAddress: string;
+  bagTitle: string;
+  date: string;
+  pickupDate: string;
+  pickupStart: string;
+  timeInfo: string;
+  price: number;
+  quantity: number;
+  paymentMethod: 'online' | 'at_business';
+  code: string;
+  status: 'active' | 'past';
+  imageUrl: string;
+  rating: number | null;
+  coordinate: { latitude: number; longitude: number };
+  pickedUpAt: string | null;
+  createdAt: string;
+  rawStatus: string;
+}
+
+export const isReservation = (value: unknown): value is Reservation => {
+  if (typeof value !== 'object' || value === null) return false;
+  const reservation = value as Record<string, unknown>;
+  return typeof reservation.id === 'string'
+    && typeof reservation.code === 'string'
+    && typeof reservation.businessName === 'string'
+    && typeof reservation.bagTitle === 'string';
+};
+
 // Backend'den dönen Reservation tipini frontend'in beklediği formata dönüştürür.
-const mapReservation = (r: any) => ({
+const mapReservation = (r: any): Reservation => ({
   id: r.id,
   listingId: r.listing_id,
   businessId: r.business_id,
@@ -42,7 +75,7 @@ export const reservationService = {
    * Müşterinin rezervasyonlarını listeler.
    * MyOrdersScreen'de kullanılır.
    */
-  getReservations: async (statusFilter: string = 'Tümü'): Promise<{ data: any[] }> => {
+  getReservations: async (statusFilter: string = 'Tümü'): Promise<{ data: Reservation[] }> => {
     const response = await apiClient.get('/reservations', {
       params: { status: tabToScope(statusFilter) },
     });
@@ -56,7 +89,7 @@ export const reservationService = {
    * Yeni rezervasyon oluşturur.
    * CheckoutScreen → onay butonunda kullanılır.
    */
-  reserve: async (listingId: string, quantity: number = 1, acceptedTerms = false): Promise<any> => {
+  reserve: async (listingId: string, quantity: number = 1, acceptedTerms = false): Promise<Reservation> => {
     const response = await apiClient.post(`/listings/${listingId}/reserve`, {
       quantity,
       accepted_terms: acceptedTerms,

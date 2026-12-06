@@ -44,6 +44,7 @@ services:
       AUTH_SECRET: "${AUTH_SECRET:-dev-secret-degistir}"
       SEED_PASSWORD: "${SEED_PASSWORD:-nightbag123}"
       UPLOAD_DIR: /data/uploads
+      IYZICO_WEB_RETURN_URL: "${IYZICO_WEB_RETURN_URL:-http://localhost:8081/payment/complete}"
     ports:
       - "127.0.0.1:8080:8080"
     volumes:
@@ -83,7 +84,7 @@ services:
     depends_on:
       api:
         condition: service_healthy
-    command: sh -c "if [ ! -f node_modules/expo-image-picker/app.plugin.js ]; then npm ci; fi && npm run web -- --host lan"
+    command: sh -c "LOCK_HASH=$$(sha256sum package-lock.json | cut -d ' ' -f1); if [ \"$$(cat node_modules/.nightbag-lock-hash 2>/dev/null)\" != \"$$LOCK_HASH\" ]; then npm ci && printf '%s' \"$$LOCK_HASH\" > node_modules/.nightbag-lock-hash; fi && npm run web -- --host lan"
     ports:
       - "8081:8081"
     volumes:

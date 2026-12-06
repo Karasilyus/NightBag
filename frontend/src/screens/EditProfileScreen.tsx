@@ -19,9 +19,12 @@ import theme from '../constants/theme';
 import { profileService } from '../services/profile.service';
 import type { CustomerProfileDetails } from '../services/profile.service';
 import { isValidOptionalPhone, normalizePhoneInput, PHONE_MAX_LENGTH } from '../utils/phone';
+import type { LegacyNavigation, LegacyRoute } from '../navigation/ExpoScreen';
 
-const EditProfileScreen = ({ navigation, route }: any) => {
-  const { userId, fullName: initialName, email } = route.params;
+const EditProfileScreen = ({ navigation, route }: { navigation: LegacyNavigation; route: LegacyRoute }) => {
+  const userId = typeof route.params.userId === 'string' ? route.params.userId : '';
+  const initialName = typeof route.params.fullName === 'string' ? route.params.fullName : '';
+  const email = typeof route.params.email === 'string' ? route.params.email : '';
   const [fullName, setFullName] = useState(initialName || '');
   const [phone, setPhone] = useState('');
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);

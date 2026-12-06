@@ -1,9 +1,13 @@
 package services
 
 import (
+	"context"
+	"errors"
 	"strconv"
 	"testing"
 	"time"
+
+	"nightbag/internal/core/domain"
 )
 
 func TestPasswordHashing(t *testing.T) {
@@ -36,6 +40,39 @@ func TestLegacyPasswordHashNeedsRehash(t *testing.T) {
 	}
 	if !passwordHashNeedsRehash(h) {
 		t.Fatal("düşük iterasyonlu özetin yenilenmesi gerekiyor")
+	}
+}
+
+func TestPasswordStrengthPolicy(t *testing.T) {
+	tests := []struct {
+		password string
+		want     bool
+	}{
+		{password: "password123", want: false},
+		{password: "correct horse battery staple", want: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.password, func(t *testing.T) {
+			if got := passwordMeetsStrengthPolicy(tt.password); got != tt.want {
+				t.Fatalf("passwordMeetsStrengthPolicy(%q) = %v, want %v", tt.password, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestRegisterAndChangePasswordRejectWeakPasswords(t *testing.T) {
+	service := NewAuthService(nil, "test-secret")
+	_, registerErr := service.Register(context.Background(), domain.RegisterInput{
+		FullName: "Night Bag", Email: "user@example.test", Password: "password123",
+	})
+	if !errors.Is(registerErr, domain.ErrInvalidInput) {
+		t.Fatalf("Register() error = %v, want ErrInvalidInput", registerErr)
+	}
+
+	_, changeErr := service.ChangePassword(context.Background(), "user-id", "current", "password123")
+	if !errors.Is(changeErr, domain.ErrInvalidInput) {
+		t.Fatalf("ChangePassword() error = %v, want ErrInvalidInput", changeErr)
 	}
 }
 
