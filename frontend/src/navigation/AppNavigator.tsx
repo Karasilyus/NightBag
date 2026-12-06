@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { createNavigationContainerRef, NavigationContainer } from '@react-navigation/native';
+import { createNavigationContainerRef, NavigationContainer, NavigatorScreenParams } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@expo/vector-icons';
@@ -23,7 +23,7 @@ export type RootStackParamList = {
     returnToMap?: boolean;
     initialCoordinate?: { latitude: number; longitude: number };
   } | undefined;
-  MainFlow: undefined;
+  MainFlow: NavigatorScreenParams<MainTabParamList> | undefined;
   BusinessFlow: undefined;
   EditProfile: { userId: string; fullName: string; email: string };
   BusinessProfile: { businessId?: string; businessName?: string };
@@ -51,6 +51,28 @@ const Stack = createNativeStackNavigator<RootStackParamList>();
 const MainTab = createBottomTabNavigator<MainTabParamList>();
 const BusinessTab = createBottomTabNavigator<BusinessTabParamList>();
 const navigationRef = createNavigationContainerRef<RootStackParamList>();
+
+type NotificationTarget = { listingId: string } | { reservationId: string };
+
+const getNotificationTarget = (data: unknown): NotificationTarget | null => {
+  if (!data || typeof data !== 'object') return null;
+  const payload = data as Record<string, unknown>;
+  if (typeof payload.listingId === 'string' && payload.listingId) {
+    return { listingId: payload.listingId };
+  }
+  if (typeof payload.reservationId === 'string' && payload.reservationId) {
+    return { reservationId: payload.reservationId };
+  }
+  return null;
+};
+
+const navigateToNotificationTarget = (target: NotificationTarget) => {
+  if ('listingId' in target) {
+    navigationRef.navigate('BagDetails', { listingId: target.listingId });
+  } else {
+    navigationRef.navigate('MainFlow', { screen: 'Reservations' });
+  }
+};
 
 const DummyScreen = () => null;
 import WelcomeScreen from '../screens/WelcomeScreen';
@@ -119,34 +141,36 @@ function BusinessTabNavigator() {
 }
 
 export default function AppNavigator() {
-  const pendingListingId = useRef<string | null>(null);
+  const pendingNotificationTarget = useRef<NotificationTarget | null>(null);
 
   useEffect(() => {
     if (Platform.OS === 'web') return;
 
-    const openListing = (listingId: unknown) => {
-      if (typeof listingId !== 'string' || !listingId) return;
+    const openNotification = (data: unknown) => {
+      const target = getNotificationTarget(data);
+      if (!target) return;
       if (!navigationRef.isReady()) {
-        pendingListingId.current = listingId;
+        pendingNotificationTarget.current = target;
         return;
       }
-      navigationRef.navigate('BagDetails', { listingId });
+      navigateToNotificationTarget(target);
     };
 
     const lastResponse = Notifications.getLastNotificationResponse();
-    openListing(lastResponse?.notification.request.content.data?.listingId);
+    openNotification(lastResponse?.notification.request.content.data);
     if (lastResponse) Notifications.clearLastNotificationResponse();
 
     const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
-      openListing(response.notification.request.content.data?.listingId);
+      openNotification(response.notification.request.content.data);
     });
     return () => subscription.remove();
   }, []);
 
   const handleNavigationReady = () => {
-    if (!pendingListingId.current) return;
-    navigationRef.navigate('BagDetails', { listingId: pendingListingId.current });
-    pendingListingId.current = null;
+    const target = pendingNotificationTarget.current;
+    if (!target) return;
+    navigateToNotificationTarget(target);
+    pendingNotificationTarget.current = null;
   };
 
   return (

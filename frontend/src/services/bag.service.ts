@@ -1,4 +1,5 @@
 import { apiClient, resolveMediaUrl } from './api';
+import { BUSINESS_CATEGORIES } from '../constants/businessCategories';
 
 // Backend'den dönen Listing tipini frontend'in beklediği formata dönüştürür.
 export const mapListingToBag = (listing: any) => ({
@@ -31,34 +32,15 @@ export const mapListingToBag = (listing: any) => ({
 
 // Backend kategori → Ekran görüntüleme adı
 const categoryDisplayName = (cat: string): string => {
-  const map: Record<string, string> = {
-    firin: 'Fırın',
-    kafe: 'Kafe',
-    tatli: 'Tatlı',
-    yemek: 'Yemek',
-    pastane: 'Pastane',
-    cay_evi: 'Çay evi',
-    restoran: 'Restoran',
-    hizli_yemek: 'Hızlı yemek',
-    market: 'Market',
-    manav: 'Manav',
-    sarkuteri: 'Şarküteri',
-    kasap: 'Kasap',
-    diger: 'Diğer',
-  };
-  return map[cat] || cat;
+  return BUSINESS_CATEGORIES.find((category) => category.bagCategory === cat)?.label
+    || (cat === 'yemek' ? 'Yemek' : cat);
 };
 
 // Ekranda seçilen kategori → Backend'in beklediği değer
 const categoryToApi = (displayName: string): string => {
-  const map: Record<string, string> = {
-    'Fırın': 'firin',
-    'Kafe': 'kafe',
-    'Tatlı': 'tatli',
-    'Yemek': 'yemek',
-    'Tümü': '',
-  };
-  return map[displayName] || '';
+  if (displayName === 'Tümü') return '';
+  if (displayName === 'Yemek') return 'yemek';
+  return BUSINESS_CATEGORIES.find((category) => category.label === displayName)?.bagCategory || '';
 };
 
 export const bagService = {

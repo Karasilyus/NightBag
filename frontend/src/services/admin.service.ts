@@ -1,5 +1,23 @@
 import { apiClient } from './api';
 
+export interface AdminBusinessReview {
+  id: string;
+  business_id: string;
+  business_name: string;
+  reviewer_id: string;
+  reviewer_name: string;
+  reviewer_email: string;
+  rating: number;
+  comment: string;
+  created_at: string;
+  reservation_history: {
+    business_name: string;
+    listing_title: string;
+    status: string;
+    created_at: string;
+  }[];
+}
+
 export const adminService = {
   getDashboard: () => apiClient.get('/admin/dashboard'),
   getBusinesses: () => apiClient.get('/admin/businesses'),
@@ -15,6 +33,7 @@ export const adminService = {
   requirePasswordChangeForUsers: (userIds: string[], message?: string) =>
     apiClient.post('/admin/users/password-change', { user_ids: userIds, message }),
   getComplaints: () => apiClient.get('/admin/complaints'),
+  getBusinessReviews: () => apiClient.get<AdminBusinessReview[]>('/admin/reviews'),
   deleteBusinessReview: (id: string) => apiClient.delete(`/admin/reviews/${id}`),
   getReservationAlerts: () => apiClient.get<{ alerts: ReservationAlert[] }>('/admin/reservation-alerts'),
   setReservationAlertAcknowledged: (id: string, acknowledged: boolean) =>

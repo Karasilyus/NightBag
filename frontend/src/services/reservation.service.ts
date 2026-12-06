@@ -16,6 +16,7 @@ const mapReservation = (r: any) => ({
   timeInfo: `${r.pickup_start}-${r.pickup_end}`,
   price: r.total_price,
   quantity: r.quantity,
+  paymentMethod: r.payment_method === 'online' ? 'online' : 'at_business',
   code: r.pickup_code,
   status: r.status === 'pending_pickup' ? 'active' : 'past',
   imageUrl: resolveMediaUrl(r.photo_url) || defaultBagImage,

@@ -40,10 +40,19 @@ const OrderSuccessScreen = ({ route, navigation }: any) => {
           return;
         }
 
+        let pushRegistered = false;
+        try {
+          pushRegistered = await notificationsService.registerPushToken();
+        } catch (error) {
+          console.error('Cihaz push kaydı tamamlanamadı; yerel hatırlatıcı kullanılacak:', error);
+        }
+
         const result = await notificationsService.schedulePickupReminder(reservation);
         if (isCancelled) return;
         if (result === 'scheduled') {
-          setReminderMessage('Teslim saatinden 30 dakika önce hatırlatacağız.');
+          setReminderMessage(pushRegistered
+            ? 'Teslim saatinden 30 dakika önce sunucu bildirimi göndereceğiz.'
+            : 'Teslim saatinden 30 dakika önce bu telefona hatırlatıcı kuruldu.');
         } else if (result === 'too-late') {
           setReminderMessage('Teslim saati yaklaştığı için hatırlatıcı planlanamadı.');
         } else if (result === 'permission-denied') {

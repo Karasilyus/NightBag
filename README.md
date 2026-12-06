@@ -51,9 +51,11 @@ development seed fixtures or test accounts.
    the two generated values into `DB_PASSWORD` and `AUTH_SECRET`. Do not reuse
    either value or commit this file. `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` is
    optional; without it, the web map displays a missing-key message.
-   Set `EXPO_PUBLIC_EAS_PROJECT_ID` to the EAS project ID and configure push
-   credentials in EAS to enable server pickup notifications; without them,
-   native apps continue using local reminders. `EXPO_ACCESS_TOKEN` is optional
+   Set `EXPO_PUBLIC_EAS_PROJECT_ID` to the EAS project ID (or link the app to
+   its EAS project so the ID is included in app config) and configure push
+   credentials in EAS to enable server notifications. When push token
+   registration is unavailable, native apps can use local pickup reminders.
+   `EXPO_ACCESS_TOKEN` is optional
    and can be set to authenticate requests to Expo's push service.
 4. Start the production stack:
 
@@ -97,10 +99,12 @@ Maps JavaScript API in Google Cloud and restrict the key to your development
 and production website referrers. This key is included in the web bundle, so
 never commit an unrestricted key or put a server-side key here.
 
-Native server push notifications use `EXPO_PUBLIC_EAS_PROJECT_ID` when building
-the app and require push credentials configured in EAS. Configure the project
-ID in `frontend/.env.local` for local development or in the production
-environment before building the mobile app.
+Native server push notifications read the project ID from
+`EXPO_PUBLIC_EAS_PROJECT_ID` or the linked Expo/EAS app config and require push
+credentials configured in EAS. Configure the project ID in
+`frontend/.env.local` for local development or in the production environment
+before building the mobile app. Remote push requires a development or
+production build; Expo Go on Android supports local notifications only.
 
 ## Frontend account and discovery behavior
 

@@ -3,18 +3,13 @@ import { View, Text, StyleSheet, ScrollView, TextInput, TouchableOpacity, SafeAr
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import theme from '../constants/theme';
+import { BUSINESS_CATEGORIES } from '../constants/businessCategories';
 import SurpriseBagCard from '../components/SurpriseBagCard';
 import { bagService } from '../services/bag.service';
 import { preferencesService, UserPreferences } from '../services/preferences.service';
 import DistanceSlider from '../components/DistanceSlider';
 
-const CATEGORIES = ['Tümü', 'Fırın', 'Kafe', 'Tatlı', 'Yemek'];
-const broadCategory = (category: string) => {
-  if (category === 'Pastane') return 'Tatlı';
-  if (category === 'Çay evi') return 'Kafe';
-  if (['Restoran', 'Hızlı yemek', 'Market', 'Manav', 'Şarküteri', 'Kasap', 'Diğer'].includes(category)) return 'Yemek';
-  return category;
-};
+const CATEGORIES = ['Tümü', ...BUSINESS_CATEGORIES.map((category) => category.label), 'Yemek'];
 
 const HomeScreen = ({ navigation }: any) => {
   const [activeCategory, setActiveCategory] = useState('Tümü');
@@ -34,13 +29,6 @@ const HomeScreen = ({ navigation }: any) => {
   const { width } = useWindowDimensions();
   const webColumns = width >= 1440 ? 5 : width >= 1150 ? 4 : width >= 900 ? 3 : 2;
   const webGridWidth = (width - theme.SIZES.l * 2 - (webColumns - 1) * theme.SIZES.m) / webColumns;
-  const displayedBags = !sortByRating && activeCategory === 'Tümü' && preferences.favoriteCategories.length > 0
-    ? [
-        ...bags.filter((bag) => preferences.favoriteCategories.includes(broadCategory(bag.category))),
-        ...bags.filter((bag) => !preferences.favoriteCategories.includes(broadCategory(bag.category))),
-      ]
-    : bags;
-
   useEffect(() => {
     preferencesService.getPreferences()
       .then(setPreferences)
@@ -150,9 +138,9 @@ const HomeScreen = ({ navigation }: any) => {
 
         {/* Kategoriler */}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.categoriesContainer} contentContainerStyle={styles.categoriesContent}>
-          {CATEGORIES.map((category, index) => (
+          {CATEGORIES.map((category) => (
             <TouchableOpacity 
-              key={index} 
+              key={category}
               style={[styles.categoryBtn, activeCategory === category && styles.categoryBtnActive]}
               onPress={() => setActiveCategory(category)}
             >
@@ -203,8 +191,8 @@ const HomeScreen = ({ navigation }: any) => {
                 <Text style={styles.retryButtonText}>Tekrar dene</Text>
               </TouchableOpacity>
             </View>
-          ) : displayedBags.length > 0 ? (
-            displayedBags.map((item) => (
+          ) : bags.length > 0 ? (
+            bags.map((item) => (
               <SurpriseBagCard
                 key={item.id}
                 {...item}

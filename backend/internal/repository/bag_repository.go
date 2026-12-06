@@ -122,7 +122,10 @@ func (r *BagRepository) GetListing(ctx context.Context, id string) (*domain.List
 
 func scanReview(row rowScanner) (domain.Review, error) {
 	var review domain.Review
-	err := row.Scan(&review.ID, &review.ReviewerName, &review.Rating, &review.Comment, &review.CreatedAt)
+	err := row.Scan(
+		&review.ID, &review.ReviewerName, &review.Rating, &review.Comment,
+		&review.CreatedAt, &review.ReviewerPhotoURL,
+	)
 	return review, err
 }
 
@@ -148,7 +151,8 @@ func (r *BagRepository) createReview(ctx context.Context, userID, targetID strin
 			  )
 			ON CONFLICT (user_id, listing_id) WHERE listing_id IS NOT NULL
 			DO UPDATE SET rating = EXCLUDED.rating, comment = EXCLUDED.comment, updated_at = now()
-			RETURNING id::text, (SELECT full_name FROM users WHERE users.id = reviews.user_id), rating::int, comment, created_at`
+			RETURNING id::text, (SELECT full_name FROM users WHERE users.id = reviews.user_id), rating::int, comment, created_at,
+			          (SELECT photo_url FROM users WHERE users.id = reviews.user_id)`
 		targetExistsQuery = `SELECT EXISTS(SELECT 1 FROM bag_listings WHERE id = $1)`
 	case "business":
 		// Serialize changes to the cached aggregate for this business.
@@ -170,7 +174,8 @@ func (r *BagRepository) createReview(ctx context.Context, userID, targetID strin
 			      JOIN bag_listings l ON l.id = r.listing_id
 			      WHERE r.user_id = $1 AND l.business_id = b.id AND r.status = 'picked_up'
 			  )
-			RETURNING id::text, (SELECT full_name FROM users WHERE users.id = reviews.user_id), rating::int, comment, created_at`
+			RETURNING id::text, (SELECT full_name FROM users WHERE users.id = reviews.user_id), rating::int, comment, created_at,
+			          (SELECT photo_url FROM users WHERE users.id = reviews.user_id)`
 		targetExistsQuery = `SELECT EXISTS(SELECT 1 FROM businesses WHERE id = $1)`
 	default:
 		return nil, domain.ErrInvalidInput
@@ -241,7 +246,7 @@ func (r *BagRepository) listReviews(ctx context.Context, targetID, target string
 	}
 
 	rows, err := r.pool.Query(ctx, `
-		SELECT r.id::text, u.full_name, r.rating::int, r.comment, r.created_at
+		SELECT r.id::text, u.full_name, r.rating::int, r.comment, r.created_at, u.photo_url
 		FROM reviews r
 		JOIN users u ON u.id = r.user_id
 		WHERE r.`+whereClause+`
@@ -355,6 +360,10 @@ const reservationSelect = `SELECT r.id::text, r.listing_id::text, b.id::text, b.
 		COALESCE(l.photo_url, b.photo_url),
 		to_char(l.pickup_date, 'YYYY-MM-DD'), to_char(l.pickup_start, 'HH24:MI'), to_char(l.pickup_end, 'HH24:MI'),
 		r.quantity, r.unit_price::float8, r.total_price::float8, r.pickup_code, r.status::text,
+		CASE WHEN EXISTS (
+			SELECT 1 FROM payment_orders po
+			WHERE po.reservation_id = r.id AND po.status = 'paid'
+		) THEN 'online' ELSE 'at_business' END,
 		ST_X(b.geom)::float8, ST_Y(b.geom)::float8, r.created_at, r.picked_up_at
 	FROM reservations r
 	JOIN bag_listings l ON l.id = r.listing_id
@@ -366,6 +375,7 @@ func scanReservation(row rowScanner) (domain.Reservation, error) {
 		&x.ID, &x.ListingID, &x.BusinessID, &x.BusinessName, &x.BusinessAddress, &x.Title, &x.PhotoURL,
 		&x.PickupDate, &x.PickupStart, &x.PickupEnd,
 		&x.Quantity, &x.UnitPrice, &x.TotalPrice, &x.PickupCode, &x.Status,
+		&x.PaymentMethod,
 		&x.Lon, &x.Lat, &x.CreatedAt, &x.PickedUpAt,
 	)
 	return x, err

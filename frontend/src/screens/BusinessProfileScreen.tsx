@@ -17,13 +17,12 @@ import { isAxiosError } from 'axios';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import theme from '../constants/theme';
+import { BUSINESS_CATEGORIES } from '../constants/businessCategories';
 import { profileService } from '../services/profile.service';
 import type { BusinessProfileDetails } from '../services/profile.service';
 import { businessService } from '../services/business.service';
 import { preferencesService } from '../services/preferences.service';
 import { isValidOptionalPhone, normalizePhoneInput, PHONE_MAX_LENGTH } from '../utils/phone';
-
-const CATEGORIES = ['Fırın', 'Kafe', 'Tatlı', 'Yemek'];
 
 const BusinessProfileScreen = ({ navigation, route }: any) => {
   const routeBusinessId = route?.params?.businessId;
@@ -217,17 +216,19 @@ const BusinessProfileScreen = ({ navigation, route }: any) => {
 
             <Text style={styles.label}>İşletme türü</Text>
             <View style={styles.categories}>
-              {CATEGORIES.map((category) => {
-                const isSelected = details.category === category;
+              {BUSINESS_CATEGORIES.map((category) => {
+                const label = category.label;
+                const isSelected = details.category === label;
                 return (
                   <TouchableOpacity
-                    key={category}
+                    key={category.value}
                     style={[styles.category, isSelected && styles.categorySelected]}
-                    onPress={() => updateField('category', category)}
+                    onPress={() => updateField('category', label)}
                     accessibilityRole="button"
                     accessibilityState={{ selected: isSelected }}
                   >
-                    <Text style={[styles.categoryText, isSelected && styles.categoryTextSelected]}>{category}</Text>
+                    <Ionicons name={category.icon} size={17} color={isSelected ? theme.COLORS.primary : theme.COLORS.textSecondary} />
+                    <Text style={[styles.categoryText, isSelected && styles.categoryTextSelected]}>{label}</Text>
                   </TouchableOpacity>
                 );
               })}
@@ -338,7 +339,7 @@ const styles = StyleSheet.create({
   multilineInput: { minHeight: 78, paddingTop: theme.SIZES.m, textAlignVertical: 'top' },
   aboutInput: { minHeight: 120 },
   categories: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.SIZES.s, marginBottom: theme.SIZES.m },
-  category: { minHeight: 42, justifyContent: 'center', paddingHorizontal: theme.SIZES.m, borderWidth: 1, borderColor: theme.COLORS.border, borderRadius: theme.SIZES.radius, backgroundColor: theme.COLORS.card },
+  category: { minHeight: 42, flexDirection: 'row', alignItems: 'center', gap: theme.SIZES.xs, paddingHorizontal: theme.SIZES.s, borderWidth: 1, borderColor: theme.COLORS.border, borderRadius: theme.SIZES.radius, backgroundColor: theme.COLORS.card },
   categorySelected: { borderColor: theme.COLORS.primary, backgroundColor: theme.COLORS.tagBackground },
   categoryText: { ...theme.FONTS.body2, color: theme.COLORS.text },
   categoryTextSelected: { color: theme.COLORS.primary, fontWeight: '600' },

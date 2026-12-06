@@ -51,6 +51,44 @@ func (r *AdminRepository) PublicBusiness(ctx context.Context, id string) (*domai
 	return &b, nil
 }
 
+func (r *AdminRepository) BusinessReviews(ctx context.Context) ([]domain.AdminBusinessReview, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT rv.id::text, rv.business_id::text, b.name, rv.user_id::text,
+		       u.full_name, u.email, rv.rating::int, rv.comment,
+		       to_char(rv.created_at, 'YYYY-MM-DD HH24:MI')
+		FROM reviews rv
+		JOIN businesses b ON b.id = rv.business_id
+		JOIN users u ON u.id = rv.user_id
+		WHERE rv.business_id IS NOT NULL
+		ORDER BY rv.created_at DESC, rv.id DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []domain.AdminBusinessReview{}
+	for rows.Next() {
+		var item domain.AdminBusinessReview
+		if err := rows.Scan(
+			&item.ID, &item.BusinessID, &item.BusinessName, &item.ReviewerID,
+			&item.ReviewerName, &item.ReviewerEmail, &item.Rating, &item.Comment, &item.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	for i := range items {
+		items[i].ReservationHistory, err = r.reviewReservationHistory(ctx, items[i].ReviewerID, items[i].BusinessID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return items, nil
+}
+
 func (r *AdminRepository) ReportBusinessReview(ctx context.Context, reporterID, reviewID, message string) error {
 	tag, err := r.pool.Exec(ctx, `
 		INSERT INTO complaints (reporter_id, subject, message, business_id, review_id,

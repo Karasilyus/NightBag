@@ -119,7 +119,7 @@ const AuthScreen = ({ navigation }: any) => {
           business: accountType === 'business_owner'
             ? {
                 name: businessName.trim(),
-                category: BUSINESS_CATEGORIES.find((category) => category.value === businessCategory)?.apiCategory || 'yemek',
+                category: BUSINESS_CATEGORIES.find((category) => category.value === businessCategory)?.bagCategory || 'diger',
                 address: businessAddress.trim(),
                 district: businessDistrict.trim(),
                 lat: businessLatitude!,

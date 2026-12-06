@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Text, TextInput, TouchableOpacity, View, StyleSheet } from 'react-native';
+import { ActivityIndicator, Image, Text, TextInput, TouchableOpacity, View, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import theme from '../constants/theme';
 import { reviewsService } from '../services/reviews.service';
@@ -34,7 +34,11 @@ const ReviewSection = ({
   const [expanded, setExpanded] = useState(false);
   const [reportId, setReportId] = useState('');
   const [reportMessage, setReportMessage] = useState('');
-  const [reportFeedback, setReportFeedback] = useState('');
+  const [reportFeedback, setReportFeedback] = useState<{
+    reviewId: string;
+    message: string;
+    type: 'error' | 'success';
+  } | null>(null);
   const [reporting, setReporting] = useState(false);
 
   useEffect(() => {
@@ -83,19 +87,33 @@ const ReviewSection = ({
   };
 
   const reportReview = async () => {
+    const reviewId = reportId;
     const message = reportMessage.trim();
+    if (!reviewId) return;
     if (message.length < 10 || message.length > 1000) {
-      setReportFeedback('Bildirim 10 ile 1000 karakter arasında olmalı.');
+      setReportFeedback({
+        reviewId,
+        message: 'Bildirim 10 ile 1000 karakter arasında olmalı.',
+        type: 'error',
+      });
       return;
     }
+    setReportFeedback(null);
     setReporting(true);
     try {
-      await reviewsService.report(reportId, message);
+      await reviewsService.report(reviewId, message);
       setReportId('');
       setReportMessage('');
-      setReportFeedback('Bildirim gönderildi.');
+      setReportFeedback({ reviewId, message: 'Bildirimin yöneticilere iletildi.', type: 'success' });
     } catch (error: any) {
-      setReportFeedback(error.response?.data?.error || 'Bildirim gönderilemedi. Giriş yapıp tekrar dene.');
+      const requestError = error.response?.data?.error;
+      const networkError = error.message === 'Network Error';
+      setReportFeedback({
+        reviewId,
+        message: requestError
+          || (networkError ? 'Bağlantı kurulamadı. İnternet bağlantını kontrol edip tekrar dene.' : 'Bildirim gönderilemedi. Giriş yapıp tekrar dene.'),
+        type: 'error',
+      });
     } finally { setReporting(false); }
   };
 
@@ -159,30 +177,80 @@ const ReviewSection = ({
         (expanded ? reviewList.reviews : reviewList.reviews.slice(0, 5)).map((review: Review) => (
           <View key={review.id} style={styles.reviewCard}>
             <View style={styles.reviewHeading}>
-              <Text style={styles.reviewer}>{review.reviewer_name}</Text>
+              <View style={styles.reviewerInfo}>
+                {review.reviewer_photo_url ? (
+                  <Image
+                    source={{ uri: review.reviewer_photo_url }}
+                    style={styles.reviewerAvatar}
+                    accessibilityLabel={`${review.reviewer_name} profil fotoğrafı`}
+                  />
+                ) : (
+                  <View style={styles.reviewerAvatarFallback} accessible={false}>
+                    <Ionicons name="person-outline" size={21} color={theme.COLORS.primary} />
+                  </View>
+                )}
+                <View style={styles.reviewerDetails}>
+                  <Text style={styles.reviewer}>{review.reviewer_name}</Text>
+                  <Text style={styles.reviewDate}>{new Date(review.created_at).toLocaleDateString('tr-TR')}</Text>
+                </View>
+              </View>
               <View style={styles.reviewRating}>
                 <Ionicons name="star" size={14} color="#FFB800" />
                 <Text style={styles.reviewRatingText}>{review.rating}</Text>
               </View>
             </View>
             <Text style={styles.reviewComment}>{review.comment}</Text>
-            <Text style={styles.reviewDate}>{new Date(review.created_at).toLocaleDateString('tr-TR')}</Text>
             {target === 'business' && (
-              <TouchableOpacity onPress={() => { setReportId(review.id); setReportMessage(''); setReportFeedback(''); }} accessibilityRole="button">
-                <Text style={styles.success}>Yorumu bildir</Text>
+              <TouchableOpacity
+                style={styles.reportButton}
+                onPress={() => {
+                  setReportId(review.id);
+                  setReportMessage('');
+                  setReportFeedback(null);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={`${review.reviewer_name} yorumunu bildir`}
+              >
+                <Ionicons name="flag-outline" size={15} color={theme.COLORS.primary} />
+                <Text style={styles.reportButtonText}>Yorumu bildir</Text>
               </TouchableOpacity>
             )}
             {reportId === review.id && (
-              <View>
-                <TextInput style={styles.input} value={reportMessage} onChangeText={setReportMessage}
-                  placeholder="Bildirim nedenini açıkla" multiline maxLength={1000} />
-                <TouchableOpacity onPress={reportReview} disabled={reporting} accessibilityRole="button">
-                  <Text style={styles.success}>{reporting ? 'Gönderiliyor...' : 'Bildirimi gönder'}</Text>
+              <View style={styles.reportForm}>
+                <TextInput
+                  style={styles.input}
+                  value={reportMessage}
+                  onChangeText={setReportMessage}
+                  placeholder="Bildirim nedenini açıkla"
+                  placeholderTextColor={theme.COLORS.textSecondary}
+                  multiline
+                  maxLength={1000}
+                  accessibilityLabel="Yorum bildirme nedeni"
+                />
+                <Text style={styles.reportHint}>En az 10 karakter yaz.</Text>
+                <TouchableOpacity
+                  style={[styles.submitButton, reporting && styles.disabled]}
+                  onPress={reportReview}
+                  disabled={reporting}
+                  accessibilityRole="button"
+                >
+                  {reporting
+                    ? <ActivityIndicator color={theme.COLORS.card} />
+                    : <Text style={styles.submitText}>Bildirimi gönder</Text>}
                 </TouchableOpacity>
-                <TouchableOpacity onPress={() => { setReportId(''); setReportFeedback(''); }}>
-                  <Text style={styles.reviewDate}>Vazgeç</Text>
+                <TouchableOpacity
+                  style={styles.cancelReportButton}
+                  onPress={() => { setReportId(''); setReportFeedback(null); }}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.reportButtonText}>Vazgeç</Text>
                 </TouchableOpacity>
               </View>
+            )}
+            {reportFeedback?.reviewId === review.id && (
+              <Text style={reportFeedback.type === 'success' ? styles.success : styles.error}>
+                {reportFeedback.message}
+              </Text>
             )}
           </View>
         ))
@@ -194,7 +262,6 @@ const ReviewSection = ({
           <Text style={styles.success}>{expanded ? 'Daha az göster' : `Tüm yorumları göster (${reviewList.reviews.length})`}</Text>
         </TouchableOpacity>
       )}
-      {!!reportFeedback && <Text style={styles.error}>{reportFeedback}</Text>}
     </View>
   );
 };
@@ -217,13 +284,22 @@ const styles = StyleSheet.create({
   error: { ...theme.FONTS.caption, color: theme.COLORS.error, marginTop: theme.SIZES.s },
   success: { ...theme.FONTS.caption, color: theme.COLORS.primary, marginTop: theme.SIZES.s },
   loader: { marginVertical: theme.SIZES.m },
-  reviewCard: { padding: theme.SIZES.m, marginBottom: theme.SIZES.s, borderRadius: theme.SIZES.radius, backgroundColor: theme.COLORS.background },
-  reviewHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  reviewCard: { padding: theme.SIZES.m, marginBottom: theme.SIZES.s, borderRadius: theme.SIZES.cardRadius, backgroundColor: theme.COLORS.card, borderWidth: 1, borderColor: theme.COLORS.border },
+  reviewHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: theme.SIZES.s },
+  reviewerInfo: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: theme.SIZES.s },
+  reviewerDetails: { flex: 1 },
+  reviewerAvatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: theme.COLORS.tagBackground },
+  reviewerAvatarFallback: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.COLORS.tagBackground },
   reviewer: { ...theme.FONTS.body2, fontWeight: '700', color: theme.COLORS.text },
   reviewRating: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   reviewRatingText: { ...theme.FONTS.caption, fontWeight: '700', color: theme.COLORS.text },
   reviewComment: { ...theme.FONTS.body2, color: theme.COLORS.text, marginTop: theme.SIZES.s },
-  reviewDate: { ...theme.FONTS.caption, color: theme.COLORS.textSecondary, marginTop: theme.SIZES.s },
+  reviewDate: { ...theme.FONTS.caption, color: theme.COLORS.textSecondary, marginTop: 2 },
+  reportButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6, marginTop: theme.SIZES.s },
+  reportButtonText: { ...theme.FONTS.caption, fontWeight: '700', color: theme.COLORS.primary },
+  reportForm: { marginTop: theme.SIZES.s },
+  reportHint: { ...theme.FONTS.caption, color: theme.COLORS.textSecondary, marginTop: theme.SIZES.xs },
+  cancelReportButton: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start', paddingHorizontal: theme.SIZES.s },
   empty: { ...theme.FONTS.body2, color: theme.COLORS.textSecondary, paddingVertical: theme.SIZES.s },
 });
 

@@ -167,6 +167,16 @@ const MyOrdersScreen = ({ navigation }: any) => {
                       <Text style={styles.bagTitle}>{item.bagTitle}</Text>
                       <Text style={styles.bagTime}>{item.timeInfo}</Text>
                       <Text style={styles.bagDetails}>{item.quantity} çanta • {item.price} ₺</Text>
+                      <View style={styles.paymentMethodRow}>
+                        <Ionicons
+                          name={item.paymentMethod === 'online' ? 'card-outline' : 'storefront-outline'}
+                          size={15}
+                          color={theme.COLORS.textSecondary}
+                        />
+                        <Text style={styles.paymentMethodText}>
+                          Ödeme: {item.paymentMethod === 'online' ? 'Online' : 'İşletmede'}
+                        </Text>
+                      </View>
                     </View>
                   </View>
                   <View style={styles.cardFooter}>
@@ -199,6 +209,16 @@ const MyOrdersScreen = ({ navigation }: any) => {
                     </View>
                     <Text style={styles.bagTitle}>{item.bagTitle} • {item.quantity} Çanta</Text>
                     <Text style={styles.bagTime}>{item.date} • {item.timeInfo}</Text>
+                    <View style={styles.paymentMethodRow}>
+                      <Ionicons
+                        name={item.paymentMethod === 'online' ? 'card-outline' : 'storefront-outline'}
+                        size={15}
+                        color={theme.COLORS.textSecondary}
+                      />
+                      <Text style={styles.paymentMethodText}>
+                        Ödeme: {item.paymentMethod === 'online' ? 'Online' : 'İşletmede'}
+                      </Text>
+                    </View>
                     {item.rating && (
                       <View style={styles.ratingRow}>
                         <Ionicons name="star" size={14} color="#FFB800" />
@@ -393,6 +413,8 @@ const styles = StyleSheet.create({
   bagTitle: { ...theme.FONTS.caption, color: theme.COLORS.textSecondary, marginBottom: 2 },
   bagTime: { ...theme.FONTS.caption, color: theme.COLORS.primary, fontWeight: '600', marginBottom: 2 },
   bagDetails: { ...theme.FONTS.caption, color: theme.COLORS.text },
+  paymentMethodRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 5 },
+  paymentMethodText: { ...theme.FONTS.caption, color: theme.COLORS.textSecondary },
   cardFooter: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingTop: theme.SIZES.m, borderTopWidth: 1, borderTopColor: theme.COLORS.border },
   codeText: { ...theme.FONTS.h3, color: theme.COLORS.text, letterSpacing: 1 },
   codeBtn: { flexDirection: 'row', alignItems: 'center', backgroundColor: theme.COLORS.primary, paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20, gap: 4 },

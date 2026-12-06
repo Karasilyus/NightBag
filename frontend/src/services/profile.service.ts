@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { apiClient, resolveMediaUrl } from './api';
 import type * as ImagePicker from 'expo-image-picker';
+import { BUSINESS_CATEGORIES } from '../constants/businessCategories';
 
 export interface CustomerProfileDetails {
   fullName: string;
@@ -34,18 +35,12 @@ interface BusinessResponse {
   description?: string;
 }
 
-const categoryToApi: Record<string, string> = {
-  'Fırın': 'firin',
-  'Kafe': 'kafe',
-  'Tatlı': 'tatli',
-  'Yemek': 'yemek',
-};
-const categoryFromApi: Record<string, string> = {
-  firin: 'Fırın',
-  kafe: 'Kafe',
-  tatli: 'Tatlı',
-  yemek: 'Yemek',
-};
+const categoryToApi = Object.fromEntries(
+  BUSINESS_CATEGORIES.map((category) => [category.label, category.bagCategory])
+);
+const categoryFromApi = Object.fromEntries(
+  BUSINESS_CATEGORIES.map((category) => [category.bagCategory, category.label])
+);
 
 export const profileService = {
   getCustomerDetails: async (_userId: string, fallbackName: string): Promise<CustomerProfileDetails> => {
@@ -110,7 +105,7 @@ export const profileService = {
     }
     return {
       name: business.name || fallbackName,
-      category: categoryFromApi[business.category] || 'Fırın',
+      category: categoryFromApi[business.category] || (business.category === 'yemek' ? 'Diğer' : 'Fırın'),
       address: business.address || '',
       district: business.district || '',
       phone: business.phone || '',
@@ -151,7 +146,7 @@ export const profileService = {
 
     await apiClient.put('/business/me', {
       name: details.name,
-      category: categoryToApi[details.category] || details.category,
+      category: categoryToApi[details.category] || 'diger',
       description: details.description,
       address: details.address,
       district: details.district,

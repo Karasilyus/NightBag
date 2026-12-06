@@ -57,11 +57,12 @@ type Listing struct {
 }
 
 type Review struct {
-	ID           string    `json:"id"`
-	ReviewerName string    `json:"reviewer_name"`
-	Rating       int       `json:"rating"`
-	Comment      string    `json:"comment"`
-	CreatedAt    time.Time `json:"created_at"`
+	ID               string    `json:"id"`
+	ReviewerName     string    `json:"reviewer_name"`
+	ReviewerPhotoURL *string   `json:"reviewer_photo_url,omitempty"`
+	Rating           int       `json:"rating"`
+	Comment          string    `json:"comment"`
+	CreatedAt        time.Time `json:"created_at"`
 }
 
 type ReviewList struct {
@@ -140,6 +141,7 @@ type Reservation struct {
 	TotalPrice      float64    `json:"total_price"`
 	PickupCode      string     `json:"pickup_code"`
 	Status          string     `json:"status"`
+	PaymentMethod   string     `json:"payment_method"`
 	Lon             float64    `json:"lon"`
 	Lat             float64    `json:"lat"`
 	CreatedAt       time.Time  `json:"created_at"`
@@ -227,25 +229,26 @@ type AdminDashboard struct {
 }
 
 type AdminBusiness struct {
-	ID              string  `json:"id"`
-	Name            string  `json:"name"`
-	Category        string  `json:"category"`
-	Description     string  `json:"description"`
-	Address         string  `json:"address"`
-	District        string  `json:"district"`
-	City            string  `json:"city"`
-	Lat             float64 `json:"lat"`
-	Lon             float64 `json:"lon"`
-	Phone           string  `json:"phone"`
-	OwnerName       string  `json:"owner_name"`
-	OwnerEmail      string  `json:"owner_email"`
-	ApprovalStatus  string  `json:"approval_status"`
-	RejectionReason string  `json:"rejection_reason"`
-	IsActive        bool    `json:"is_active"`
-	BagsSold        int     `json:"bags_sold"`
-	Revenue         float64 `json:"revenue"`
-	Customers       int     `json:"customers"`
-	AveragePrice    float64 `json:"average_price"`
+	ID              string    `json:"id"`
+	Name            string    `json:"name"`
+	Category        string    `json:"category"`
+	Description     string    `json:"description"`
+	Address         string    `json:"address"`
+	District        string    `json:"district"`
+	City            string    `json:"city"`
+	Lat             float64   `json:"lat"`
+	Lon             float64   `json:"lon"`
+	Phone           string    `json:"phone"`
+	OwnerName       string    `json:"owner_name"`
+	OwnerEmail      string    `json:"owner_email"`
+	ApprovalStatus  string    `json:"approval_status"`
+	RejectionReason string    `json:"rejection_reason"`
+	IsActive        bool      `json:"is_active"`
+	BagsSold        int       `json:"bags_sold"`
+	Revenue         float64   `json:"revenue"`
+	Customers       int       `json:"customers"`
+	AveragePrice    float64   `json:"average_price"`
+	CreatedAt       time.Time `json:"created_at"`
 }
 
 type AdminBagTypeStat struct {
@@ -266,36 +269,36 @@ type AdminBusinessStats struct {
 }
 
 type AdminUser struct {
-	ID                     string `json:"id"`
-	FullName               string `json:"full_name"`
-	Email                  string `json:"email"`
-	Role                   string `json:"role"`
-	Phone                  string `json:"phone"`
-	IsBanned               bool   `json:"is_banned"`
-	PasswordChangeRequired bool   `json:"password_change_required"`
-	CreatedAt              string `json:"created_at"`
+	ID                     string    `json:"id"`
+	FullName               string    `json:"full_name"`
+	Email                  string    `json:"email"`
+	Role                   string    `json:"role"`
+	Phone                  string    `json:"phone"`
+	IsBanned               bool      `json:"is_banned"`
+	PasswordChangeRequired bool      `json:"password_change_required"`
+	CreatedAt              time.Time `json:"created_at"`
 }
 
 type Complaint struct {
-	ID               string              `json:"id"`
-	ReporterID       string              `json:"reporter_id"`
-	ReporterName     string              `json:"reporter_name"`
-	Subject          string              `json:"subject"`
-	Message          string              `json:"message"`
-	BusinessID       string              `json:"business_id,omitempty"`
-	BusinessName     string              `json:"business_name,omitempty"`
-	ListingID        string              `json:"listing_id,omitempty"`
-	ListingTitle     string              `json:"listing_title,omitempty"`
-	Status           string              `json:"status"`
-	AdminNote        string              `json:"admin_note"`
-	CreatedAt        string              `json:"created_at"`
-	ReviewID         string              `json:"review_id,omitempty"`
-	ReviewAuthorID   string              `json:"review_author_id,omitempty"`
-	ReviewAuthorName string              `json:"review_author_name,omitempty"`
-	ReviewAuthorEmail string             `json:"review_author_email,omitempty"`
-	ReviewComment    string              `json:"review_comment,omitempty"`
-	ReviewRating     int                 `json:"review_rating,omitempty"`
-	ReviewHistory    []ReviewReservation `json:"review_history,omitempty"`
+	ID                string              `json:"id"`
+	ReporterID        string              `json:"reporter_id"`
+	ReporterName      string              `json:"reporter_name"`
+	Subject           string              `json:"subject"`
+	Message           string              `json:"message"`
+	BusinessID        string              `json:"business_id,omitempty"`
+	BusinessName      string              `json:"business_name,omitempty"`
+	ListingID         string              `json:"listing_id,omitempty"`
+	ListingTitle      string              `json:"listing_title,omitempty"`
+	Status            string              `json:"status"`
+	AdminNote         string              `json:"admin_note"`
+	CreatedAt         string              `json:"created_at"`
+	ReviewID          string              `json:"review_id,omitempty"`
+	ReviewAuthorID    string              `json:"review_author_id,omitempty"`
+	ReviewAuthorName  string              `json:"review_author_name,omitempty"`
+	ReviewAuthorEmail string              `json:"review_author_email,omitempty"`
+	ReviewComment     string              `json:"review_comment,omitempty"`
+	ReviewRating      int                 `json:"review_rating,omitempty"`
+	ReviewHistory     []ReviewReservation `json:"review_history,omitempty"`
 }
 
 type ReviewReservation struct {
@@ -303,4 +306,17 @@ type ReviewReservation struct {
 	ListingTitle string `json:"listing_title"`
 	Status       string `json:"status"`
 	CreatedAt    string `json:"created_at"`
+}
+
+type AdminBusinessReview struct {
+	ID                 string              `json:"id"`
+	BusinessID         string              `json:"business_id"`
+	BusinessName       string              `json:"business_name"`
+	ReviewerID         string              `json:"reviewer_id"`
+	ReviewerName       string              `json:"reviewer_name"`
+	ReviewerEmail      string              `json:"reviewer_email"`
+	Rating             int                 `json:"rating"`
+	Comment            string              `json:"comment"`
+	CreatedAt          string              `json:"created_at"`
+	ReservationHistory []ReviewReservation `json:"reservation_history"`
 }

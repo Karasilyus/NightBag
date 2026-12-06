@@ -1,8 +1,9 @@
-import { apiClient } from './api';
+import { apiClient, resolveMediaUrl } from './api';
 
 export interface Review {
   id: string;
   reviewer_name: string;
+  reviewer_photo_url?: string | null;
   rating: number;
   comment: string;
   created_at: string;
@@ -29,7 +30,13 @@ export const reviewsService = {
     if (!Array.isArray(response.data?.reviews) || !Number.isFinite(response.data.rating) || !Number.isFinite(response.data.review_count)) {
       throw new Error('Yorum listesi yanıtı geçersiz.');
     }
-    return response.data;
+    return {
+      ...response.data,
+      reviews: response.data.reviews.map((review) => ({
+        ...review,
+        reviewer_photo_url: resolveMediaUrl(review.reviewer_photo_url),
+      })),
+    };
   },
 
   submit: async (target: ReviewTarget, id: string, rating: number, comment: string): Promise<Review> => {

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -16,17 +16,64 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import theme from '../constants/theme';
-import { adminService, ReservationAlert } from '../services/admin.service';
+import { BUSINESS_CATEGORIES } from '../constants/businessCategories';
+import { adminService, AdminBusinessReview, ReservationAlert } from '../services/admin.service';
 import { authService } from '../services/auth.service';
 
-type Tab = 'overview' | 'businesses' | 'users' | 'complaints' | 'reservationAlerts';
+type Tab = 'overview' | 'businesses' | 'users' | 'reviews' | 'complaints' | 'reservationAlerts';
+type AccountDateFilter = 'all' | '7days' | '30days' | 'thisMonth';
+type AccountSortOrder = 'newest' | 'oldest';
+type ComplaintStatusFilter = 'all' | 'open' | 'in_review' | 'resolved' | 'rejected';
 
 const CATEGORY_OPTIONS = [
-  { value: 'firin', label: 'Fırın' },
-  { value: 'kafe', label: 'Kafe' },
-  { value: 'tatli', label: 'Tatlı' },
-  { value: 'yemek', label: 'Yemek' },
+  ...BUSINESS_CATEGORIES.map(({ bagCategory, label }) => ({ value: bagCategory, label })),
+  { value: 'yemek', label: 'Yemek (eski tür)' },
 ];
+
+const ACCOUNT_DATE_FILTERS: { value: AccountDateFilter; label: string }[] = [
+  { value: 'all', label: 'Tümü' },
+  { value: '7days', label: 'Son 7 gün' },
+  { value: '30days', label: 'Son 30 gün' },
+  { value: 'thisMonth', label: 'Bu ay' },
+];
+
+const COMPLAINT_STATUS_FILTERS: { value: ComplaintStatusFilter; label: string }[] = [
+  { value: 'all', label: 'Tümü' },
+  { value: 'open', label: 'Yeni' },
+  { value: 'in_review', label: 'İncelemede' },
+  { value: 'resolved', label: 'Çözüldü' },
+  { value: 'rejected', label: 'Reddedildi' },
+];
+
+const parseCreatedAt = (value: unknown): Date | null => {
+  if (typeof value !== 'string' || !value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+};
+
+const matchesCreationDateFilter = (value: unknown, filter: AccountDateFilter): boolean => {
+  if (filter === 'all') return true;
+  const createdAt = parseCreatedAt(value);
+  if (!createdAt) return false;
+
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  const end = new Date(start);
+  end.setDate(end.getDate() + 1);
+
+  if (filter === '7days') start.setDate(start.getDate() - 6);
+  if (filter === '30days') start.setDate(start.getDate() - 29);
+  if (filter === 'thisMonth') start.setDate(1);
+
+  return createdAt >= start && createdAt < end;
+};
+
+const formatCreatedAt = (value: unknown): string => {
+  const createdAt = parseCreatedAt(value);
+  return createdAt
+    ? createdAt.toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric' })
+    : 'Tarih bilgisi yok';
+};
 
 const AdminPanelScreen = ({ navigation }: any) => {
   const { width } = useWindowDimensions();
@@ -35,11 +82,15 @@ const AdminPanelScreen = ({ navigation }: any) => {
   const [dashboard, setDashboard] = useState<any>(null);
   const [businesses, setBusinesses] = useState<any[]>([]);
   const [users, setUsers] = useState<any[]>([]);
+  const [businessReviews, setBusinessReviews] = useState<AdminBusinessReview[]>([]);
   const [complaints, setComplaints] = useState<any[]>([]);
   const [reservationAlerts, setReservationAlerts] = useState<ReservationAlert[]>([]);
   const [alertError, setAlertError] = useState('');
   const [updatingAlert, setUpdatingAlert] = useState('');
   const [query, setQuery] = useState('');
+  const [accountDateFilter, setAccountDateFilter] = useState<AccountDateFilter>('all');
+  const [accountSortOrder, setAccountSortOrder] = useState<AccountSortOrder>('newest');
+  const [complaintStatusFilter, setComplaintStatusFilter] = useState<ComplaintStatusFilter>('all');
   const [selectedBusiness, setSelectedBusiness] = useState<any>(null);
   const [editBusiness, setEditBusiness] = useState(false);
   const [businessDraft, setBusinessDraft] = useState<any>(null);
@@ -86,15 +137,17 @@ const AdminPanelScreen = ({ navigation }: any) => {
       .then((response) => { setReservationAlerts(response.data.alerts); setAlertError(''); })
       .catch(() => { setAlertError('Rezervasyon uyarıları yüklenemedi.'); });
     try {
-      const [dash, biz, usr, cmp] = await Promise.all([
+      const [dash, biz, usr, reviews, cmp] = await Promise.all([
         adminService.getDashboard(),
         adminService.getBusinesses(),
         adminService.getUsers(),
+        adminService.getBusinessReviews(),
         adminService.getComplaints(),
       ]);
       setDashboard(dash.data);
       setBusinesses(biz.data);
       setUsers(usr.data);
+      setBusinessReviews(reviews.data);
       setComplaints(cmp.data);
     } catch {
       Alert.alert('Hata', 'Admin panel verileri yüklenemedi.');
@@ -226,12 +279,35 @@ const AdminPanelScreen = ({ navigation }: any) => {
     }
   };
 
-  const filteredBusinesses = businesses.filter((item) =>
-    `${item.name} ${item.owner_name} ${item.owner_email}`.toLowerCase().includes(query.toLowerCase())
-  );
-  const filteredUsers = users.filter((item) =>
-    `${item.full_name} ${item.email}`.toLowerCase().includes(query.toLowerCase())
-  );
+  const filteredBusinesses = useMemo(() => businesses
+    .filter((item) =>
+      `${item.name} ${item.owner_name} ${item.owner_email}`.toLowerCase().includes(query.toLowerCase())
+    )
+    .filter((item) => matchesCreationDateFilter(item.created_at, accountDateFilter))
+    .sort((left, right) => {
+      const leftDate = parseCreatedAt(left.created_at)?.getTime();
+      const rightDate = parseCreatedAt(right.created_at)?.getTime();
+      if (leftDate === undefined) return rightDate === undefined ? 0 : 1;
+      if (rightDate === undefined) return -1;
+      return accountSortOrder === 'newest' ? rightDate - leftDate : leftDate - rightDate;
+    }), [businesses, query, accountDateFilter, accountSortOrder]);
+  const filteredUsers = useMemo(() => users
+    .filter((item) =>
+      `${item.full_name} ${item.email}`.toLowerCase().includes(query.toLowerCase())
+    )
+    .filter((item) => matchesCreationDateFilter(item.created_at, accountDateFilter))
+    .sort((left, right) => {
+      const leftDate = parseCreatedAt(left.created_at)?.getTime();
+      const rightDate = parseCreatedAt(right.created_at)?.getTime();
+      if (leftDate === undefined) return rightDate === undefined ? 0 : 1;
+      if (rightDate === undefined) return -1;
+      return accountSortOrder === 'newest' ? rightDate - leftDate : leftDate - rightDate;
+    }), [users, query, accountDateFilter, accountSortOrder]);
+  const filteredComplaints = useMemo(() => complaints.filter((item) => {
+    const matchesStatus = complaintStatusFilter === 'all' || item.status === complaintStatusFilter;
+    const searchText = `${item.subject} ${item.reporter_name} ${item.business_name || ''} ${item.listing_title || ''} ${item.message}`.toLowerCase();
+    return matchesStatus && searchText.includes(query.toLowerCase());
+  }), [complaints, complaintStatusFilter, query]);
   const eligibleFilteredUsers = filteredUsers.filter((user) => user.role !== 'admin');
   const allVisibleUsersSelected = eligibleFilteredUsers.length > 0
     && eligibleFilteredUsers.every((user) => selectedUserIds.includes(user.id));
@@ -245,10 +321,51 @@ const AdminPanelScreen = ({ navigation }: any) => {
     });
   };
 
+  const renderAccountFilters = () => (
+    <View style={styles.accountFilters}>
+      <Text style={styles.filterLabel}>Kayıt tarihi</Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+        {ACCOUNT_DATE_FILTERS.map((filter) => (
+          <TouchableOpacity
+            key={filter.value}
+            style={[styles.chip, accountDateFilter === filter.value && styles.chipActive]}
+            onPress={() => setAccountDateFilter(filter.value)}
+            accessibilityRole="button"
+            accessibilityState={{ selected: accountDateFilter === filter.value }}
+          >
+            <Text style={[styles.chipText, accountDateFilter === filter.value && styles.chipTextActive]}>
+              {filter.label}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </ScrollView>
+      <Text style={styles.filterLabel}>Sıralama</Text>
+      <View style={styles.chipRow}>
+        {([
+          { value: 'newest', label: 'En yeni önce' },
+          { value: 'oldest', label: 'En eski önce' },
+        ] as const).map((option) => (
+          <TouchableOpacity
+            key={option.value}
+            style={[styles.chip, accountSortOrder === option.value && styles.chipActive]}
+            onPress={() => setAccountSortOrder(option.value)}
+            accessibilityRole="button"
+            accessibilityState={{ selected: accountSortOrder === option.value }}
+          >
+            <Text style={[styles.chipText, accountSortOrder === option.value && styles.chipTextActive]}>
+              {option.label}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+    </View>
+  );
+
   const tabItems: { key: Tab; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
     { key: 'overview', label: 'Genel', icon: 'grid-outline' },
     { key: 'businesses', label: 'Firmalar', icon: 'storefront-outline' },
     { key: 'users', label: 'Kullanıcılar', icon: 'people-outline' },
+    { key: 'reviews', label: 'Yorumlar', icon: 'star-outline' },
     { key: 'complaints', label: 'Şikayetler', icon: 'chatbubbles-outline' },
     { key: 'reservationAlerts', label: 'Rezervasyon uyarıları', icon: 'warning-outline' },
   ];
@@ -344,12 +461,15 @@ const AdminPanelScreen = ({ navigation }: any) => {
 
               {tab === 'businesses' && (
                 <View style={styles.sectionCard}>
-                  {filteredBusinesses.map((item) => (
+                  <Text style={styles.sectionTitle}>Firmalar ({filteredBusinesses.length})</Text>
+                  {renderAccountFilters()}
+                  {filteredBusinesses.length === 0 ? <Text style={styles.emptyText}>Bu filtreyle eşleşen firma bulunamadı.</Text> : filteredBusinesses.map((item) => (
                     <TouchableOpacity key={item.id} style={styles.row} onPress={() => openBusiness(item)}>
                       <View style={styles.rowIcon}><Ionicons name="storefront-outline" size={20} color={theme.COLORS.primary} /></View>
                       <View style={{ flex: 1 }}>
                         <Text style={styles.rowTitle}>{item.name}</Text>
                         <Text style={styles.rowMeta}>{item.owner_name} • {item.address}</Text>
+                        <Text style={styles.rowMeta}>Kayıt: {formatCreatedAt(item.created_at)}</Text>
                         <View style={styles.inlineStats}>
                           <Text style={styles.inlineStat}>{item.bags_sold} satış</Text>
                           <Text style={styles.inlineStat}>{Number(item.revenue).toLocaleString('tr-TR')} ₺</Text>
@@ -366,6 +486,8 @@ const AdminPanelScreen = ({ navigation }: any) => {
 
               {tab === 'users' && (
                 <View style={styles.sectionCard}>
+                  <Text style={styles.sectionTitle}>Kullanıcılar ({filteredUsers.length})</Text>
+                  {renderAccountFilters()}
                   <View style={styles.userActionsHint}>
                     <Ionicons name="key-outline" size={16} color={theme.COLORS.primary} />
                     <Text style={styles.userActionsHintText}>
@@ -411,7 +533,7 @@ const AdminPanelScreen = ({ navigation }: any) => {
                       </View>
                     )}
                   </View>
-                  {filteredUsers.map((item) => (
+                  {filteredUsers.length === 0 ? <Text style={styles.emptyText}>Bu filtreyle eşleşen kullanıcı bulunamadı.</Text> : filteredUsers.map((item) => (
                     <View key={item.id} style={styles.row}>
                       <View style={styles.avatar}><Text style={styles.avatarText}>{item.full_name?.substring(0, 2).toUpperCase()}</Text></View>
                       {item.role !== 'admin' && (
@@ -432,6 +554,7 @@ const AdminPanelScreen = ({ navigation }: any) => {
                       <View style={{ flex: 1 }}>
                         <Text style={styles.rowTitle}>{item.full_name}</Text>
                         <Text style={styles.rowMeta}>{item.email} • {item.role === 'business_owner' ? 'Firma' : item.role === 'admin' ? 'Admin' : 'Müşteri'}</Text>
+                        <Text style={styles.rowMeta}>Kayıt: {formatCreatedAt(item.created_at)}</Text>
                       </View>
                       <View style={styles.actionRow}>
                         <TouchableOpacity
@@ -456,15 +579,90 @@ const AdminPanelScreen = ({ navigation }: any) => {
                 </View>
               )}
 
+              {tab === 'reviews' && (
+                <View style={styles.sectionCard}>
+                  <Text style={styles.sectionTitle}>İşletme yorumları</Text>
+                  {businessReviews.length === 0 ? (
+                    <Text style={styles.emptyText}>İşletme yorumu bulunmuyor.</Text>
+                  ) : businessReviews.map((item) => (
+                    <View key={item.id} style={[styles.row, { alignItems: 'flex-start' }]}>
+                      <View style={styles.rowIcon}>
+                        <Ionicons name="star-outline" size={19} color={theme.COLORS.primary} />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.rowTitle}>{item.business_name}</Text>
+                        <Text style={styles.rowMeta}>
+                          {item.reviewer_name} · {item.reviewer_email} · {item.created_at}
+                        </Text>
+                        <Text style={styles.complaintMessage}>★ {item.rating}/5 · {item.comment}</Text>
+                        <View style={styles.complaintTargetCard}>
+                          <Text style={styles.rowTitle}>Rezervasyon ve teslim alma geçmişi</Text>
+                          {item.reservation_history.length === 0
+                            ? <Text style={styles.rowMeta}>Kayıt bulunamadı.</Text>
+                            : item.reservation_history.map((entry, index) => (
+                              <Text key={`${item.id}-${index}`} style={styles.rowMeta}>
+                                {entry.business_name} · {entry.listing_title} · {entry.status === 'picked_up' ? 'Teslim alındı' : entry.status === 'pending_pickup' ? 'Rezerve edildi' : entry.status === 'cancelled' ? 'İptal edildi' : 'Teslim alınmadı'} · {entry.created_at}
+                              </Text>
+                            ))}
+                        </View>
+                        {reviewToDelete === item.id ? (
+                          <View style={styles.actionRow}>
+                            <TouchableOpacity style={styles.resolveButton} onPress={removeReview} disabled={deletingReview} accessibilityRole="button">
+                              <Text style={styles.resolveText}>{deletingReview ? 'Kaldırılıyor...' : 'Kaldırmayı onayla'}</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity style={styles.reviewButton} onPress={() => setReviewToDelete('')} accessibilityRole="button">
+                              <Text style={styles.reviewText}>Vazgeç</Text>
+                            </TouchableOpacity>
+                          </View>
+                        ) : (
+                          <TouchableOpacity
+                            style={styles.reviewButton}
+                            onPress={() => setReviewToDelete(item.id)}
+                            accessibilityRole="button"
+                            accessibilityLabel={`${item.business_name} için ${item.reviewer_name} tarafından yazılan yorumu kaldır`}
+                          >
+                            <Text style={styles.reviewText}>Yorumu kaldır</Text>
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                    </View>
+                  ))}
+                </View>
+              )}
               {tab === 'complaints' && (
                 <View style={styles.sectionCard}>
+                  <Text style={styles.sectionTitle}>Şikayetler ({filteredComplaints.length})</Text>
+                  <View style={styles.complaintFilters}>
+                    <Text style={styles.filterLabel}>Duruma göre böl</Text>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+                      {COMPLAINT_STATUS_FILTERS.map((filter) => {
+                        const count = filter.value === 'all'
+                          ? complaints.length
+                          : complaints.filter((item) => item.status === filter.value).length;
+                        const selected = complaintStatusFilter === filter.value;
+                        return (
+                          <TouchableOpacity
+                            key={filter.value}
+                            style={[styles.chip, selected && styles.chipActive]}
+                            onPress={() => setComplaintStatusFilter(filter.value)}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected }}
+                          >
+                            <Text style={[styles.chipText, selected && styles.chipTextActive]}>
+                              {filter.label} ({count})
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </ScrollView>
+                  </View>
                   <View style={styles.complaintHelp}>
                     <Ionicons name="information-circle-outline" size={18} color={theme.COLORS.primary} />
                     <Text style={styles.complaintHelpText}>
                       “İncelemeye al” şikayeti takip durumuna taşır; otomatik bir işlem veya kullanıcı bildirimi göndermez.
                     </Text>
                   </View>
-                  {complaints.length === 0 ? <Text style={styles.emptyText}>Şikayet bulunmuyor.</Text> : complaints.map((item) => (
+                  {filteredComplaints.length === 0 ? <Text style={styles.emptyText}>Bu bölümde şikayet bulunmuyor.</Text> : filteredComplaints.map((item) => (
                     <View key={item.id} style={[styles.row, { alignItems: 'flex-start' }]}>
                       <View style={styles.rowIcon}><Ionicons name="chatbubble-ellipses-outline" size={20} color={theme.COLORS.primary} /></View>
                       <View style={{ flex: 1 }}>
@@ -770,6 +968,9 @@ const styles = StyleSheet.create({
   clearSelectionButton: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 8 },
   clearSelectionText: { color: theme.COLORS.textSecondary, fontSize: 12, fontWeight: '700' },
   userSelectButton: { width: 30, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  accountFilters: { padding: 12, gap: 8, borderBottomWidth: 1, borderBottomColor: '#EEF0EA' },
+  complaintFilters: { padding: 12, gap: 8, borderBottomWidth: 1, borderBottomColor: '#EEF0EA' },
+  filterLabel: { fontSize: 12, fontWeight: '700', color: theme.COLORS.textSecondary },
   complaintTargetCard: { marginTop: 10, padding: 10, gap: 7, borderRadius: 10, backgroundColor: '#F3F6F0' },
   complaintTargetRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   complaintTargetLabel: { width: 44, fontSize: 11, fontWeight: '700', color: theme.COLORS.textSecondary },

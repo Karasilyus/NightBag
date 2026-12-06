@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, SafeAreaView, ScrollView, StyleSheet, Text, TouchableOpacity } from 'react-native';
+import { ActivityIndicator, Image, SafeAreaView, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import theme from '../constants/theme';
 import ReviewSection from '../components/ReviewSection';
 import { companyService, Company } from '../services/company.service';
@@ -21,7 +22,16 @@ export default function CompanyDetailScreen({ route, navigation }: any) {
         <TouchableOpacity onPress={() => navigation.goBack()}><Text style={styles.link}>‹ Geri</Text></TouchableOpacity>
         {error ? <TouchableOpacity onPress={() => { setError(''); setRetry(retry + 1); }}><Text>{error} Tekrar dene</Text></TouchableOpacity>
           : !company ? <ActivityIndicator /> : <>
-            <Text style={styles.title}>{company.name}</Text>
+            <View style={styles.profileHeader}>
+              {company.photo_url ? (
+                <Image source={{ uri: company.photo_url }} style={styles.profilePhoto} accessibilityLabel={`${company.name} profil fotoğrafı`} />
+              ) : (
+                <View style={styles.profilePhotoFallback} accessible={false}>
+                  <Ionicons name="storefront-outline" size={34} color={theme.COLORS.primary} />
+                </View>
+              )}
+              <Text style={styles.title}>{company.name}</Text>
+            </View>
             <Text>{company.address}</Text>
             {!!company.description && <Text>{company.description}</Text>}
             <ReviewSection target="business" targetId={id} title="İşletme yorumları" initialRating={company.rating} initialReviewCount={company.review_count} />
@@ -35,4 +45,7 @@ const styles = StyleSheet.create({
   content: { padding: 20, paddingBottom: 60, gap: 10 },
   title: { ...theme.FONTS.h1, color: theme.COLORS.text },
   link: { color: theme.COLORS.primary, fontWeight: '700', paddingVertical: 8 },
+  profileHeader: { flexDirection: 'row', alignItems: 'center', gap: theme.SIZES.m, marginTop: theme.SIZES.s },
+  profilePhoto: { width: 88, height: 88, borderRadius: theme.SIZES.radius, backgroundColor: theme.COLORS.tagBackground },
+  profilePhotoFallback: { width: 88, height: 88, alignItems: 'center', justifyContent: 'center', borderRadius: theme.SIZES.radius, backgroundColor: theme.COLORS.tagBackground },
 });

@@ -30,6 +30,7 @@ func (h *AdminHandler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/admin/users/{id}/password-change", h.auth(h.requirePasswordChange))
 	mux.HandleFunc("POST /api/v1/admin/users/password-change", h.auth(h.requirePasswordChangeMany))
 	mux.HandleFunc("GET /api/v1/admin/complaints", h.auth(h.complaints))
+	mux.HandleFunc("GET /api/v1/admin/reviews", h.auth(h.businessReviews))
 	mux.HandleFunc("PATCH /api/v1/admin/complaints/{id}", h.auth(h.updateComplaint))
 	mux.HandleFunc("POST /api/v1/complaints", h.userAuth(h.createComplaint))
 	mux.HandleFunc("GET /api/v1/businesses", h.publicBusinesses)
@@ -222,6 +223,15 @@ func (h *AdminHandler) complaints(w http.ResponseWriter,r *http.Request,_ string
 	data,err:=h.repo.Complaints(r.Context())
 	if err!=nil{writeError(w,err);return}
 	writeJSON(w,http.StatusOK,data)
+}
+
+func (h *AdminHandler) businessReviews(w http.ResponseWriter, r *http.Request, _ string) {
+	data, err := h.repo.BusinessReviews(r.Context())
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, data)
 }
 
 func (h *AdminHandler) updateComplaint(w http.ResponseWriter,r *http.Request,_ string){

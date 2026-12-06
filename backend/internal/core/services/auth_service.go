@@ -199,7 +199,7 @@ func (s *AuthService) Register(ctx context.Context, in domain.RegisterInput) (*d
 		case b.Name == "" || len(b.Name) > 120:
 			return nil, invalid("işletme adı zorunlu ve en fazla 120 karakter olmalı")
 		case !b.Category.Valid():
-			return nil, invalid("kategori firin, kafe, tatli veya yemek olmalı")
+			return nil, invalid("geçerli bir işletme türü seçin")
 		case b.Address == "" || len(b.Address) > 300:
 			return nil, invalid("işletme adresi zorunlu ve en fazla 300 karakter olmalı")
 		case len(b.District) > 100:
@@ -279,7 +279,7 @@ func (s *AuthService) UpdateMyBusiness(ctx context.Context, ownerID string, b do
 	case b.Name == "" || len(b.Name) > 120:
 		return nil, invalid("işletme adı zorunlu ve en fazla 120 karakter olmalı")
 	case !domain.BagCategory(b.Category).Valid():
-		return nil, invalid("kategori firin, kafe, tatli veya yemek olmalı")
+		return nil, invalid("geçerli bir işletme türü seçin")
 	case b.Address == "" || len(b.Address) > 300:
 		return nil, invalid("işletme adresi zorunlu ve en fazla 300 karakter olmalı")
 	case len(b.District) > 100:

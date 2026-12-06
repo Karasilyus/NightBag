@@ -12,6 +12,7 @@ import (
 type AdminRepository struct {
 	pool *pgxpool.Pool
 }
+
 func NewAdminRepository(pool *pgxpool.Pool) *AdminRepository {
 	return &AdminRepository{pool: pool}
 }
@@ -44,13 +45,14 @@ func (r *AdminRepository) Businesses(ctx context.Context) ([]domain.AdminBusines
 		       COUNT(r.id) FILTER (WHERE r.status = 'picked_up')::int,
 		       COALESCE(SUM(r.total_price) FILTER (WHERE r.status = 'picked_up'), 0)::float8,
 		       COUNT(DISTINCT r.user_id) FILTER (WHERE r.status = 'picked_up')::int,
-		       COALESCE(AVG(r.unit_price) FILTER (WHERE r.status = 'picked_up'), 0)::float8
+		       COALESCE(AVG(r.unit_price) FILTER (WHERE r.status = 'picked_up'), 0)::float8,
+		       b.created_at
 		FROM businesses b
 		JOIN users u ON u.id = b.owner_id
 		LEFT JOIN bag_listings l ON l.business_id = b.id
 		LEFT JOIN reservations r ON r.listing_id = l.id
 		GROUP BY b.id, b.name, b.category, b.description, b.address, b.district, b.city, b.phone,
-		         u.full_name, u.email, b.approval_status, b.rejection_reason, b.is_active
+		         u.full_name, u.email, b.approval_status, b.rejection_reason, b.is_active, b.created_at
 		ORDER BY b.created_at DESC`)
 	if err != nil {
 		return nil, err
@@ -61,7 +63,8 @@ func (r *AdminRepository) Businesses(ctx context.Context) ([]domain.AdminBusines
 		var b domain.AdminBusiness
 		if err := rows.Scan(&b.ID, &b.Name, &b.Category, &b.Description, &b.Address, &b.District, &b.City,
 			&b.Phone, &b.Lat, &b.Lon, &b.OwnerName, &b.OwnerEmail, &b.ApprovalStatus,
-			&b.RejectionReason, &b.IsActive, &b.BagsSold, &b.Revenue, &b.Customers, &b.AveragePrice); err != nil {
+			&b.RejectionReason, &b.IsActive, &b.BagsSold, &b.Revenue, &b.Customers, &b.AveragePrice,
+			&b.CreatedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, b)
@@ -163,15 +166,15 @@ func (r *AdminRepository) UpdateBusiness(ctx context.Context, businessID string,
 		       COALESCE(district,''),city,ST_X(geom)::float8,ST_Y(geom)::float8,
 		       rating::float8,review_count::int,COALESCE(phone,''),photo_url
 		FROM businesses WHERE id=$1`, businessID,
-	).Scan(&out.ID,&out.Name,&out.Category,&out.Description,&out.Address,&out.District,
-		&out.City,&out.Lon,&out.Lat,&out.Rating,&out.ReviewCount,&out.Phone,&out.PhotoURL)
+	).Scan(&out.ID, &out.Name, &out.Category, &out.Description, &out.Address, &out.District,
+		&out.City, &out.Lon, &out.Lat, &out.Rating, &out.ReviewCount, &out.Phone, &out.PhotoURL)
 	return &out, err
 }
 
 func (r *AdminRepository) Users(ctx context.Context) ([]domain.AdminUser, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT id::text,full_name,email,role::text,COALESCE(phone,''),
-		       is_banned,password_change_required,to_char(created_at,'YYYY-MM-DD')
+		       is_banned,password_change_required,created_at
 		FROM users ORDER BY created_at DESC`)
 	if err != nil {
 		return nil, err
@@ -180,11 +183,11 @@ func (r *AdminRepository) Users(ctx context.Context) ([]domain.AdminUser, error)
 	items := []domain.AdminUser{}
 	for rows.Next() {
 		var u domain.AdminUser
-		if err := rows.Scan(&u.ID,&u.FullName,&u.Email,&u.Role,&u.Phone,
-			&u.IsBanned,&u.PasswordChangeRequired,&u.CreatedAt); err != nil {
+		if err := rows.Scan(&u.ID, &u.FullName, &u.Email, &u.Role, &u.Phone,
+			&u.IsBanned, &u.PasswordChangeRequired, &u.CreatedAt); err != nil {
 			return nil, err
 		}
-		items = append(items,u)
+		items = append(items, u)
 	}
 	return items, rows.Err()
 }
@@ -192,24 +195,36 @@ func (r *AdminRepository) Users(ctx context.Context) ([]domain.AdminUser, error)
 func (r *AdminRepository) SetUserBan(ctx context.Context, userID string, banned bool) error {
 	tag, err := r.pool.Exec(ctx, `
 		UPDATE users SET is_banned=$2,banned_at=CASE WHEN $2 THEN now() ELSE NULL END,
-		       token_version=token_version+1 WHERE id=$1`, userID,banned)
-	if err != nil { return err }
-	if tag.RowsAffected()==0 { return domain.ErrUserNotFound }
+		       token_version=token_version+1 WHERE id=$1`, userID, banned)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrUserNotFound
+	}
 	return nil
 }
 
 func (r *AdminRepository) RequirePasswordChange(ctx context.Context, userID, title, message string) error {
 	tx, err := r.pool.Begin(ctx)
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	defer tx.Rollback(ctx)
 	tag, err := tx.Exec(ctx, `
 		UPDATE users SET password_change_required=TRUE,token_version=token_version+1 WHERE id=$1`, userID)
-	if err != nil { return err }
-	if tag.RowsAffected()==0 { return domain.ErrUserNotFound }
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrUserNotFound
+	}
 	_, err = tx.Exec(ctx, `
 		INSERT INTO admin_notifications(user_id,title,message,type)
-		VALUES($1,$2,$3,'password_change')`, userID,title,message)
-	if err != nil { return err }
+		VALUES($1,$2,$3,'password_change')`, userID, title, message)
+	if err != nil {
+		return err
+	}
 	return tx.Commit(ctx)
 }
 
@@ -272,8 +287,8 @@ func (r *AdminRepository) CreateComplaint(ctx context.Context, reporterID, subje
 		RETURNING id::text,reporter_id::text,subject,message,COALESCE(business_id::text,''),
 		         COALESCE(listing_id::text,''),status,
 		         COALESCE(admin_note,''),to_char(created_at,'YYYY-MM-DD HH24:MI')`,
-		reporterID,subject,message,businessID,listingID,
-	).Scan(&c.ID,&c.ReporterID,&c.Subject,&c.Message,&c.BusinessID,&c.ListingID,&c.Status,&c.AdminNote,&c.CreatedAt)
+		reporterID, subject, message, businessID, listingID,
+	).Scan(&c.ID, &c.ReporterID, &c.Subject, &c.Message, &c.BusinessID, &c.ListingID, &c.Status, &c.AdminNote, &c.CreatedAt)
 	return &c, err
 }
 
@@ -290,69 +305,93 @@ func (r *AdminRepository) Complaints(ctx context.Context) ([]domain.Complaint, e
 		LEFT JOIN bag_listings l ON l.id=c.listing_id
 		LEFT JOIN users reviewer ON reviewer.id=c.review_author_id
 		ORDER BY c.created_at DESC`)
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	defer rows.Close()
 	items := []domain.Complaint{}
 	for rows.Next() {
 		var c domain.Complaint
-		if err := rows.Scan(&c.ID,&c.ReporterID,&c.ReporterName,&c.Subject,&c.Message,
-			&c.BusinessID,&c.BusinessName,&c.ListingID,&c.ListingTitle,&c.Status,&c.AdminNote,&c.CreatedAt,
-			&c.ReviewID,&c.ReviewAuthorID,&c.ReviewAuthorName,&c.ReviewAuthorEmail,&c.ReviewComment,&c.ReviewRating); err != nil {
+		if err := rows.Scan(&c.ID, &c.ReporterID, &c.ReporterName, &c.Subject, &c.Message,
+			&c.BusinessID, &c.BusinessName, &c.ListingID, &c.ListingTitle, &c.Status, &c.AdminNote, &c.CreatedAt,
+			&c.ReviewID, &c.ReviewAuthorID, &c.ReviewAuthorName, &c.ReviewAuthorEmail, &c.ReviewComment, &c.ReviewRating); err != nil {
 			return nil, err
 		}
-		items=append(items,c)
+		items = append(items, c)
 	}
-	if err := rows.Err(); err != nil { return nil, err }
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	rows.Close()
 	for i := range items {
-		if items[i].ReviewAuthorID == "" { continue }
-		history, err := r.pool.Query(ctx, `SELECT b.name, l.title, r.status::text,
-			to_char(r.created_at,'YYYY-MM-DD HH24:MI')
-			FROM reservations r JOIN bag_listings l ON l.id=r.listing_id
-			JOIN businesses b ON b.id=l.business_id
-			WHERE r.user_id=$1 AND l.business_id=$2
-			  AND r.status IN ('pending_pickup','picked_up','cancelled','expired')
-			ORDER BY r.created_at DESC`, items[i].ReviewAuthorID, items[i].BusinessID)
-		if err != nil { return nil, err }
-		items[i].ReviewHistory = []domain.ReviewReservation{}
-		for history.Next() {
-			var entry domain.ReviewReservation
-			if err := history.Scan(&entry.BusinessName,&entry.ListingTitle,&entry.Status,&entry.CreatedAt); err != nil { history.Close(); return nil, err }
-			items[i].ReviewHistory = append(items[i].ReviewHistory, entry)
+		if items[i].ReviewAuthorID == "" {
+			continue
 		}
-		err = history.Err()
-		history.Close()
-		if err != nil { return nil, err }
+		items[i].ReviewHistory, err = r.reviewReservationHistory(ctx, items[i].ReviewAuthorID, items[i].BusinessID)
+		if err != nil {
+			return nil, err
+		}
 	}
-	return items,nil
+	return items, nil
 }
 
-func (r *AdminRepository) UpdateComplaint(ctx context.Context, complaintID,status,note string) error {
-	if status!="open" && status!="in_review" && status!="resolved" && status!="rejected" {
+func (r *AdminRepository) reviewReservationHistory(ctx context.Context, userID, businessID string) ([]domain.ReviewReservation, error) {
+	rows, err := r.pool.Query(ctx, `SELECT b.name, l.title, r.status::text,
+		to_char(r.created_at,'YYYY-MM-DD HH24:MI')
+		FROM reservations r JOIN bag_listings l ON l.id=r.listing_id
+		JOIN businesses b ON b.id=l.business_id
+		WHERE r.user_id=$1 AND l.business_id=$2
+		  AND r.status IN ('pending_pickup','picked_up','cancelled','expired')
+		ORDER BY r.created_at DESC`, userID, businessID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	history := []domain.ReviewReservation{}
+	for rows.Next() {
+		var entry domain.ReviewReservation
+		if err := rows.Scan(&entry.BusinessName, &entry.ListingTitle, &entry.Status, &entry.CreatedAt); err != nil {
+			return nil, err
+		}
+		history = append(history, entry)
+	}
+	return history, rows.Err()
+}
+
+func (r *AdminRepository) UpdateComplaint(ctx context.Context, complaintID, status, note string) error {
+	if status != "open" && status != "in_review" && status != "resolved" && status != "rejected" {
 		return domain.ErrInvalidInput
 	}
-	tag,err:=r.pool.Exec(ctx,`
+	tag, err := r.pool.Exec(ctx, `
 		UPDATE complaints SET status=$2,admin_note=NULLIF($3,''),
 		       resolved_at=CASE WHEN $2 IN ('resolved','rejected') THEN now() ELSE NULL END
-		WHERE id=$1`,complaintID,status,note)
-	if err!=nil{return err}
-	if tag.RowsAffected()==0{return pgx.ErrNoRows}
+		WHERE id=$1`, complaintID, status, note)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return pgx.ErrNoRows
+	}
 	return nil
 }
 
-func (r *AdminRepository) Notifications(ctx context.Context,userID string)([]map[string]any,error){
-	rows,err:=r.pool.Query(ctx,`
+func (r *AdminRepository) Notifications(ctx context.Context, userID string) ([]map[string]any, error) {
+	rows, err := r.pool.Query(ctx, `
 		SELECT id::text,title,message,type,is_read,to_char(created_at,'YYYY-MM-DD HH24:MI')
-		FROM admin_notifications WHERE user_id=$1 ORDER BY created_at DESC`,userID)
-	if err!=nil{return nil,err}
-	defer rows.Close()
-	items:=[]map[string]any{}
-	for rows.Next(){
-		var id,title,message,typ,created string
-		var read bool
-		if err:=rows.Scan(&id,&title,&message,&typ,&read,&created);err!=nil{return nil,err}
-		items=append(items,map[string]any{"id":id,"title":title,"message":message,"type":typ,"is_read":read,"created_at":created})
+		FROM admin_notifications WHERE user_id=$1 ORDER BY created_at DESC`, userID)
+	if err != nil {
+		return nil, err
 	}
-	_,_ = r.pool.Exec(ctx,`UPDATE admin_notifications SET is_read=TRUE WHERE user_id=$1`,userID)
-	return items,rows.Err()
+	defer rows.Close()
+	items := []map[string]any{}
+	for rows.Next() {
+		var id, title, message, typ, created string
+		var read bool
+		if err := rows.Scan(&id, &title, &message, &typ, &read, &created); err != nil {
+			return nil, err
+		}
+		items = append(items, map[string]any{"id": id, "title": title, "message": message, "type": typ, "is_read": read, "created_at": created})
+	}
+	_, _ = r.pool.Exec(ctx, `UPDATE admin_notifications SET is_read=TRUE WHERE user_id=$1`, userID)
+	return items, rows.Err()
 }

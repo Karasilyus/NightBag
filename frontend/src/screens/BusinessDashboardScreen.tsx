@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, SafeAreaView, ScrollView, TouchableOpacity, TextInput, ActivityIndicator, Alert } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import theme from '../constants/theme';
+import { BUSINESS_CATEGORIES } from '../constants/businessCategories';
 import { businessService } from '../services/business.service';
 import { authService } from '../services/auth.service';
 import PickupCodeScannerModal from '../components/PickupCodeScannerModal';
@@ -201,13 +202,6 @@ const BusinessDashboardScreen = ({ navigation }: any) => {
                   : listing.status === 'closed'
                     ? 'Kapatıldı'
                     : 'Süresi doldu';
-              const categoryLabels: Record<string, string> = {
-                firin: 'Fırın',
-                kafe: 'Kafe',
-                tatli: 'Tatlı',
-                yemek: 'Yemek',
-              };
-
               return (
                 <View key={listing.id} style={styles.listingCard}>
                   <View style={styles.listingTopRow}>
@@ -217,7 +211,8 @@ const BusinessDashboardScreen = ({ navigation }: any) => {
                     </Text>
                   </View>
                   <Text style={styles.listingMeta}>
-                    {categoryLabels[listing.category] || listing.category} · {listing.pickupDate} · {listing.pickupStart}-{listing.pickupEnd}
+                    {BUSINESS_CATEGORIES.find((category) => category.bagCategory === listing.category)?.label
+                      || (listing.category === 'yemek' ? 'Yemek' : listing.category)} · {listing.pickupDate} · {listing.pickupStart}-{listing.pickupEnd}
                   </Text>
                   <View style={styles.listingBottomRow}>
                     <Text style={styles.listingQuantity}>

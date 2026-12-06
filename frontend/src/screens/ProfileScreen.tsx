@@ -12,8 +12,6 @@ import { NotificationPermissionResult } from '../services/notifications.types';
 import LegalDraftNotice from '../components/LegalDraftNotice';
 import { adminService } from '../services/admin.service';
 
-const PERSONALIZATION_CATEGORIES = ['Fırın', 'Kafe', 'Tatlı', 'Yemek'];
-
 const ProfileScreen = ({ navigation }: any) => {
   const [user, setUser] = useState({ 
     id: '',
@@ -33,13 +31,14 @@ const ProfileScreen = ({ navigation }: any) => {
     location: null,
     favoriteCategories: [],
   });
-  const [activeModal, setActiveModal] = useState<'location' | 'personalization' | 'privacy' | 'help' | null>(null);
+  const [activeModal, setActiveModal] = useState<'location' | 'privacy' | 'help' | null>(null);
   const [supportError, setSupportError] = useState('');
   const [complaintSubject, setComplaintSubject] = useState('');
   const [complaintMessage, setComplaintMessage] = useState('');
   const [complaintSuccess, setComplaintSuccess] = useState('');
   const [passwordChangeRequired, setPasswordChangeRequired] = useState(false);
   const [settingsError, setSettingsError] = useState('');
+  const [pushRegistrationMessage, setPushRegistrationMessage] = useState('');
   const [arePreferencesLoaded, setArePreferencesLoaded] = useState(false);
   const [isUpdatingNotifications, setIsUpdatingNotifications] = useState(false);
   const [updatingFavoriteBusinessId, setUpdatingFavoriteBusinessId] = useState<string | null>(null);
@@ -79,10 +78,17 @@ const ProfileScreen = ({ navigation }: any) => {
         if (
           preferencesResult.status === 'fulfilled'
           && preferencesResult.value.notificationsEnabled
+          && Platform.OS !== 'web'
         ) {
-          void notificationsService.registerPushToken().catch((error) => {
+          try {
+            const registered = await notificationsService.registerPushToken();
+            setPushRegistrationMessage(registered
+              ? 'Cihaz push kaydı hazır; sunucu bildirimi için EAS push kimlik bilgileri de yapılandırılmış olmalı.'
+              : 'Cihaz push kaydı tamamlanamadı. Telefon izni ve EAS proje kimliğini kontrol et; teslim hatırlatıcıları yerel olarak kurulabilir.');
+          } catch (error) {
             console.error('Sunucu bildirimleri eşitlenemedi:', error);
-          });
+            setPushRegistrationMessage('Sunucu push kaydı eşitlenemedi. Bağlantıyı ve EAS bildirim ayarlarını kontrol et.');
+          }
         }
         try {
           profileDetails = await profileService.getCustomerDetails(
@@ -156,19 +162,6 @@ const ProfileScreen = ({ navigation }: any) => {
     }
   };
 
-  const toggleFavoriteCategory = async (category: string) => {
-    const favoriteCategories = preferences.favoriteCategories.includes(category)
-      ? preferences.favoriteCategories.filter((item) => item !== category)
-      : [...preferences.favoriteCategories, category];
-    try {
-      setPreferences(await preferencesService.updatePreferences({ favoriteCategories }));
-      setSettingsError('');
-    } catch (error) {
-      console.error('Kişiselleştirme tercihleri kaydedilemedi:', error);
-      setSettingsError('Kişiselleştirme tercihleri kaydedilemedi. Lütfen tekrar deneyin.');
-    }
-  };
-
   const updateNotificationPreference = async (notificationsEnabled: boolean) => {
     setIsUpdatingNotifications(true);
     setSettingsError('');
@@ -196,6 +189,9 @@ const ProfileScreen = ({ navigation }: any) => {
           console.error('Sunucu bildirimi kaydedilemedi:', error);
           pushRegistrationFailed = true;
         }
+        setPushRegistrationMessage(pushRegistered
+          ? 'Cihaz push kaydı hazır; sunucu bildirimi için EAS push kimlik bilgileri de yapılandırılmış olmalı.'
+          : 'Cihaz push kaydı tamamlanamadı. Teslim hatırlatıcıları bu telefonda yerel olarak kurulacak.');
         try {
           const activeReservations = await reservationService.getReservations('Aktif');
           for (const reservation of activeReservations.data) {
@@ -211,6 +207,7 @@ const ProfileScreen = ({ navigation }: any) => {
           setSettingsError('Bildirimler açıldı ancak bazı rezervasyonlar için hatırlatıcı kurulamadı.');
         }
       } else if (!notificationsEnabled) {
+        setPushRegistrationMessage('');
         await notificationsService.cancelAllPickupReminders();
         await notificationsService.unregisterPushToken();
       }
@@ -432,19 +429,14 @@ const ProfileScreen = ({ navigation }: any) => {
               ? 'Teslim hatırlatıcıları telefon uygulamasında çalışır.'
               : 'Teslimden 30 dakika önce bildirim gönderilir. Sunucu bildirimi için EAS proje kimliği, push kimlik bilgileri ve telefon izni gerekir.'}
           </Text>
+          {Platform.OS !== 'web' && pushRegistrationMessage ? (
+            <Text style={styles.preferenceNote}>{pushRegistrationMessage}</Text>
+          ) : null}
 
           <TouchableOpacity style={styles.menuItem} onPress={() => setActiveModal('privacy')}>
             <View style={styles.menuLeft}>
               <Ionicons name="shield-checkmark-outline" size={20} color={theme.COLORS.textSecondary} />
               <Text style={styles.menuText}>Hesap ve gizlilik</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={16} color={theme.COLORS.textSecondary} />
-          </TouchableOpacity>
-
-          <TouchableOpacity style={styles.menuItem} onPress={() => setActiveModal('personalization')} accessibilityRole="button">
-            <View style={styles.menuLeft}>
-              <Ionicons name="sparkles-outline" size={20} color={theme.COLORS.textSecondary} />
-              <Text style={styles.menuText}>Keşfet tercihleri</Text>
             </View>
             <Ionicons name="chevron-forward" size={16} color={theme.COLORS.textSecondary} />
           </TouchableOpacity>
@@ -574,38 +566,11 @@ const ProfileScreen = ({ navigation }: any) => {
               </>
             )}
 
-            {activeModal === 'personalization' && (
-              <>
-                <Text style={styles.modalTitle}>Keşfet tercihleri</Text>
-                <Text style={styles.modalDescription}>İlgilendiğin işletme türlerini seç. Tercihlerin hesabında saklanır.</Text>
-                <View style={styles.categoryOptions}>
-                  {PERSONALIZATION_CATEGORIES.map((category) => {
-                    const selected = preferences.favoriteCategories.includes(category);
-                    return (
-                      <TouchableOpacity
-                        key={category}
-                        style={[styles.categoryOption, selected && styles.categoryOptionSelected]}
-                        onPress={() => toggleFavoriteCategory(category)}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected }}
-                      >
-                        <Text style={[styles.categoryOptionText, selected && styles.categoryOptionTextSelected]}>{category}</Text>
-                        {selected ? <Ionicons name="checkmark" size={17} color={theme.COLORS.primary} /> : null}
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-                <TouchableOpacity style={styles.modalPrimaryButton} onPress={() => setActiveModal(null)}>
-                  <Text style={styles.modalPrimaryText}>Tamam</Text>
-                </TouchableOpacity>
-              </>
-            )}
-
             {activeModal === 'privacy' && (
               <>
                 <Text style={styles.modalTitle}>Hesap ve gizlilik</Text>
                 <Text style={styles.modalDescription}>
-                  Profil bilgilerin ve keşfet tercihlerin hesabınla eşitlenir. Bilgilerini düzenleyebilir veya şifreni değiştirebilirsin.
+                  Profil bilgilerin hesabınla eşitlenir. Bilgilerini düzenleyebilir veya şifreni değiştirebilirsin.
                 </Text>
                 <LegalDraftNotice context="privacy" inlineDetails />
                 <TouchableOpacity style={styles.privacyAction} onPress={() => {
@@ -706,11 +671,6 @@ const styles = StyleSheet.create({
   menuRight: { flexDirection: 'row', alignItems: 'center', gap: theme.SIZES.s },
   menuValue: { ...theme.FONTS.caption, color: theme.COLORS.textSecondary },
   preferenceNote: { ...theme.FONTS.caption, color: theme.COLORS.textSecondary, paddingBottom: theme.SIZES.m },
-  categoryOptions: { gap: theme.SIZES.s, marginBottom: theme.SIZES.m },
-  categoryOption: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', minHeight: 44, paddingHorizontal: theme.SIZES.m, borderWidth: 1, borderColor: theme.COLORS.border, borderRadius: theme.SIZES.radius },
-  categoryOptionSelected: { borderColor: theme.COLORS.primary, backgroundColor: theme.COLORS.tagBackground },
-  categoryOptionText: { ...theme.FONTS.body2, color: theme.COLORS.text },
-  categoryOptionTextSelected: { color: theme.COLORS.primary, fontWeight: '600' },
   emptyFavorites: { ...theme.FONTS.caption, color: theme.COLORS.textSecondary, textAlign: 'center', marginBottom: theme.SIZES.l },
   modalBackdrop: { flex: 1, justifyContent: 'center', padding: theme.SIZES.l, backgroundColor: 'rgba(0,0,0,0.35)' },
   modalCard: { alignSelf: 'center', width: '100%', maxWidth: 440, maxHeight: '85%', backgroundColor: theme.COLORS.card, borderRadius: theme.SIZES.cardRadius },

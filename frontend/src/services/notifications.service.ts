@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
+import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import { apiClient } from './api';
 import {
@@ -13,6 +14,21 @@ const PUSH_REGISTERED_USER_KEY = 'pushRegisteredUserId';
 const PUSH_REGISTERED_TOKEN_KEY = 'pushRegisteredToken';
 const PICKUP_REMINDER_CHANNEL = 'pickup-reminders';
 const REMINDER_LEAD_TIME_MS = 30 * 60 * 1000;
+
+const configureNotificationChannels = async (): Promise<void> => {
+  await Notifications.setNotificationChannelAsync('default', {
+    name: 'NightBag bildirimleri',
+    importance: Notifications.AndroidImportance.HIGH,
+    vibrationPattern: [0, 250, 250, 250],
+    lightColor: '#163E2B',
+  });
+  await Notifications.setNotificationChannelAsync(PICKUP_REMINDER_CHANNEL, {
+    name: 'Teslim alma hatırlatıcıları',
+    importance: Notifications.AndroidImportance.HIGH,
+    vibrationPattern: [0, 250, 250, 250],
+    lightColor: '#163E2B',
+  });
+};
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -90,12 +106,7 @@ const getCurrentUserId = async (): Promise<string | null> => {
 
 export const notificationsService = {
   requestPermission: async (): Promise<NotificationPermissionResult> => {
-    await Notifications.setNotificationChannelAsync(PICKUP_REMINDER_CHANNEL, {
-      name: 'Teslim alma hatırlatıcıları',
-      importance: Notifications.AndroidImportance.HIGH,
-      vibrationPattern: [0, 250, 250, 250],
-      lightColor: '#163E2B',
-    });
+    await configureNotificationChannels();
 
     const currentPermissions = await Notifications.getPermissionsAsync();
     const permissions = currentPermissions.granted
@@ -109,12 +120,15 @@ export const notificationsService = {
     if (Platform.OS === 'web') return false;
     const authToken = await AsyncStorage.getItem('authToken');
     const userId = await getCurrentUserId();
-    const projectId = process.env.EXPO_PUBLIC_EAS_PROJECT_ID?.trim();
+    const projectId = process.env.EXPO_PUBLIC_EAS_PROJECT_ID?.trim()
+      || Constants.expoConfig?.extra?.eas?.projectId
+      || Constants.easConfig?.projectId;
     if (!authToken || !userId || !projectId) return false;
 
     const permissions = await Notifications.getPermissionsAsync();
     if (!hasPushPermission(permissions)) return false;
 
+    await configureNotificationChannels();
     const pushToken = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
     await apiClient.post('/users/me/push-token', {
       token: pushToken,
