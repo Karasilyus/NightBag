@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Image, TouchableOpacity, SafeAreaView, ActivityIndicator, Alert, Platform } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Image, TouchableOpacity, SafeAreaView, ActivityIndicator, Platform } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
 import { Ionicons } from '@expo/vector-icons';
 import theme from '../constants/theme';
@@ -8,6 +8,7 @@ import { paymentService } from '../services/payment.service';
 import { authService } from '../services/auth.service';
 import LegalDraftNotice from '../components/LegalDraftNotice';
 import { isBag } from '../services/bag.service';
+import { showAlert } from '../utils/notify';
 import type { LegacyNavigation, LegacyRoute } from '../navigation/ExpoScreen';
 
 const CheckoutScreen = ({ route, navigation }: { navigation: LegacyNavigation; route: LegacyRoute }) => {
@@ -28,7 +29,7 @@ const CheckoutScreen = ({ route, navigation }: { navigation: LegacyNavigation; r
     if (!bag?.id || maxQuantity === 0 || !draftAcknowledged || !termsAccepted) return;
     const currentUser = await authService.getCurrentUser();
     if (!currentUser) {
-      Alert.alert('Giriş gerekli', 'Ödeme veya rezervasyon için önce giriş yapmalısınız.', [
+      showAlert('Giriş gerekli', 'Ödeme veya rezervasyon için önce giriş yapmalısınız.', [
         { text: 'İptal', style: 'cancel' },
         { text: 'Giriş yap', onPress: () => navigation.navigate('Auth') },
       ]);
@@ -80,10 +81,22 @@ const CheckoutScreen = ({ route, navigation }: { navigation: LegacyNavigation; r
       const reservation = await reservationService.reserve(bag.id, quantity, termsAccepted);
       navigation.navigate('ReservationConfirmed', { reservation });
     } catch (error: any) {
-      const errMsg = error.response?.status === 401
-        ? 'Oturum süreniz dolmuş. Lütfen tekrar giriş yapın.'
-        : error.response?.data?.error || error.message || 'Rezervasyon oluşturulamadı. Lütfen tekrar deneyin.';
-      Alert.alert('Rezervasyon Hatası', errMsg);
+      const serverMessage = error.response?.data?.error;
+      let errMsg: string;
+      if (error.response?.status === 401) {
+        errMsg = 'Oturum süreniz dolmuş. Lütfen tekrar giriş yapın.';
+      } else if (error.response?.status === 409 && serverMessage) {
+        errMsg = `${serverMessage}.`;
+      } else if (error.response?.status === 502) {
+        errMsg = 'Ödeme sağlayıcısına şu an ulaşılamıyor. Lütfen biraz sonra tekrar deneyin.';
+      } else if (error.response) {
+        errMsg = serverMessage || 'Rezervasyon oluşturulamadı. Lütfen tekrar deneyin.';
+      } else if (error.message === 'Network Error') {
+        errMsg = 'Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.';
+      } else {
+        errMsg = error.message || 'Rezervasyon oluşturulamadı. Lütfen tekrar deneyin.';
+      }
+      showAlert(isOnlinePayment ? 'Ödeme başlatılamadı' : 'Rezervasyon Hatası', errMsg);
     } finally {
       setIsReserving(false);
     }
