@@ -21,6 +21,24 @@ func (r *reviewRepositoryStub) CreateListingReview(_ context.Context, _, _ strin
 	return &domain.Review{Rating: input.Rating, Comment: input.Comment}, nil
 }
 
+func (r *reviewRepositoryStub) CreateBusinessReview(_ context.Context, _, _ string, input domain.CreateReviewInput) (*domain.Review, error) {
+	r.input = input
+	return &domain.Review{Rating: input.Rating, Comment: input.Comment}, nil
+}
+
+func TestCreateBusinessReviewValidatesAndTrims(t *testing.T) {
+	repo := &reviewRepositoryStub{}
+	svc := NewBagService(repo)
+	if _, err := svc.CreateBusinessReview(context.Background(), "user", "business",
+		domain.CreateReviewInput{Rating: 0, Comment: "test"}); !errors.Is(err, domain.ErrInvalidInput) {
+		t.Fatalf("invalid rating must be rejected, got %v", err)
+	}
+	if _, err := svc.CreateBusinessReview(context.Background(), "user", "business",
+		domain.CreateReviewInput{Rating: 4, Comment: "  yorum  "}); err != nil || repo.input.Comment != "yorum" {
+		t.Fatalf("business review must be trimmed, got %+v, %v", repo.input, err)
+	}
+}
+
 type listingRepositoryStub struct {
 	domain.BagRepository
 }
@@ -50,6 +68,16 @@ func TestNearbyRejectsLongSearchQuery(t *testing.T) {
 	})
 	if !errors.Is(err, domain.ErrInvalidInput) {
 		t.Fatalf("beklenen geçersiz girdi hatası, alınan: %v", err)
+	}
+
+}
+
+func TestNearbyRejectsInvalidSort(t *testing.T) {
+	_, err := NewBagService(nil).NearbyListings(context.Background(), domain.NearbyFilter{
+		Lat: 40, Lon: 29, Sort: "rating; DROP TABLE reviews",
+	})
+	if !errors.Is(err, domain.ErrInvalidInput) {
+		t.Fatalf("invalid sort must be rejected, got %v", err)
 	}
 }
 

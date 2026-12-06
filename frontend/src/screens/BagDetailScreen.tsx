@@ -1,17 +1,16 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, Image, TouchableOpacity, SafeAreaView, Alert, Linking, Modal, Pressable, TextInput } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import theme from '../constants/theme';
 import { favoritesService } from '../services/favorites.service';
 import { bagService } from '../services/bag.service';
 import { adminService } from '../services/admin.service';
-import ReviewSection from '../components/ReviewSection';
 
 const BagDetailScreen = ({ route, navigation }: any) => {
   const bag = route.params?.bag;
   const listingId = route.params?.listingId;
   const openReviews = route.params?.openReviews === true;
-  if (bag) return <BagDetailContent bag={bag} navigation={navigation} />;
+  if (bag) return <BagDetailContent bag={bag} navigation={navigation} openReviews={openReviews} />;
   if (listingId) return <NotificationBagDetail key={listingId} listingId={listingId} navigation={navigation} openReviews={openReviews} />;
 
   return (
@@ -89,8 +88,11 @@ const BagDetailContent = ({ bag, navigation, openReviews = false }: any) => {
   const [reportMessage, setReportMessage] = useState('');
   const [reportError, setReportError] = useState('');
   const [isReporting, setIsReporting] = useState(false);
-  const scrollViewRef = useRef<ScrollView>(null);
-  const hasScrolledToReviews = useRef(false);
+  useEffect(() => {
+    if (openReviews && bag?.businessId) {
+      navigation.replace('CompanyDetails', { businessId: bag.businessId });
+    }
+  }, [openReviews, bag?.businessId, navigation]);
 
   const closeReport = () => {
     setReportOpen(false);
@@ -112,7 +114,7 @@ const BagDetailContent = ({ bag, navigation, openReviews = false }: any) => {
       await adminService.createComplaint(
         subject,
         message,
-        reportTarget === 'bag' ? { listingId: bag?.id } : { businessId: bag?.businessId },
+        reportTarget === 'bag' ? { listingId: bag?.id } : { businessId: bag?.businessId, listingId: bag?.id },
       );
       setReportMessage('');
       setReportOpen(false);
@@ -178,17 +180,7 @@ const BagDetailContent = ({ bag, navigation, openReviews = false }: any) => {
         </TouchableOpacity>
       </View>
 
-      <ScrollView
-        ref={scrollViewRef}
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
-        onContentSizeChange={() => {
-          if (openReviews && !hasScrolledToReviews.current) {
-            hasScrolledToReviews.current = true;
-            scrollViewRef.current?.scrollToEnd({ animated: false });
-          }
-        }}
-      >
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
         {/* Görsel */}
         <View style={styles.imageContainer}>
           <Image
@@ -202,7 +194,10 @@ const BagDetailContent = ({ bag, navigation, openReviews = false }: any) => {
 
         {/* Ana Bilgiler */}
         <View style={styles.content}>
-          <Text style={styles.businessName}>{bag.businessName}</Text>
+          <TouchableOpacity onPress={() => navigation.navigate('CompanyDetails', { businessId: bag.businessId })} accessibilityRole="button">
+            <Text style={styles.businessName}>{bag.businessName} ›</Text>
+            <Text>★ {bag.reviewCount ? Number(bag.rating).toFixed(1) : 'Yeni'} · {bag.reviewCount ?? 0} işletme yorumu</Text>
+          </TouchableOpacity>
           <Text style={styles.title}>{bag.bagType}</Text>
           <Text style={styles.description}>{description}</Text>
           <TouchableOpacity style={styles.reportLink} onPress={() => setReportOpen(true)} accessibilityRole="button" accessibilityLabel="Çanta veya işletmeyi şikayet et">
@@ -284,7 +279,7 @@ const BagDetailContent = ({ bag, navigation, openReviews = false }: any) => {
               <Text style={styles.deliveryAddressDetail}>
                 {bag.distance ? `Mesafe: ${bag.distance}` : 'Konum bilgisi paylaşılmamış'}
               </Text>
-              <TouchableOpacity onPress={() => navigation.navigate('MainFlow', { screen: 'Map' } as any)}>
+              <TouchableOpacity onPress={() => navigation.navigate('CompanyDetails', { businessId: bag.businessId })}>
                 <Text style={styles.mapLink}>İşletmeyi gör {'>'}</Text>
               </TouchableOpacity>
               {bag.coordinate && Number.isFinite(bag.coordinate.latitude) && Number.isFinite(bag.coordinate.longitude) && (
@@ -300,20 +295,6 @@ const BagDetailContent = ({ bag, navigation, openReviews = false }: any) => {
               )}
             </View>
           </View>
-          <ReviewSection
-            target="listing"
-            targetId={bag.id}
-            title="Çanta yorumları"
-            initialRating={bag.listingRating}
-            initialReviewCount={bag.listingReviewCount}
-          />
-          <ReviewSection
-            target="business"
-            targetId={bag.businessId}
-            title="İşletme yorumları"
-            initialRating={bag.rating}
-            initialReviewCount={bag.reviewCount}
-          />
         </View>
       </ScrollView>
 

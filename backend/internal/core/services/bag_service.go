@@ -38,6 +38,9 @@ func invalid(format string, a ...any) error {
 }
 
 func (s *BagService) NearbyListings(ctx context.Context, f domain.NearbyFilter) ([]domain.Listing, error) {
+	if f.Sort != "" && f.Sort != "rating" {
+		return nil, invalid("geçersiz sıralama")
+	}
 	if math.IsNaN(f.Lat) || math.IsInf(f.Lat, 0) || math.IsNaN(f.Lon) || math.IsInf(f.Lon, 0) ||
 		f.Lat < -90 || f.Lat > 90 || f.Lon < -180 || f.Lon > 180 {
 		return nil, invalid("geçersiz koordinat")
@@ -52,7 +55,7 @@ func (s *BagService) NearbyListings(ctx context.Context, f domain.NearbyFilter) 
 		f.RadiusM = 50000
 	}
 	if f.Category != "" && !f.Category.Valid() {
-		return nil, invalid("kategori firin, kafe, tatli veya yemek olmalı")
+		return nil, invalid("geçersiz kategori")
 	}
 	if f.Limit <= 0 || f.Limit > 100 {
 		f.Limit = 50

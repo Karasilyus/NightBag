@@ -45,7 +45,8 @@ func listingSelect(distanceExpr string) string {
         l.original_value::float8, l.price::float8, l.quantity_total, l.quantity_remaining,
         to_char(l.pickup_date, 'YYYY-MM-DD'), to_char(l.pickup_start, 'HH24:MI'), to_char(l.pickup_end, 'HH24:MI'),
         COALESCE(l.photo_url, b.photo_url), l.status::text, ST_X(b.geom)::float8, ST_Y(b.geom)::float8, ` + distanceExpr + `,
-        b.rating::float8, b.review_count::int,
+        COALESCE((SELECT AVG(rv.rating)::float8 FROM reviews rv WHERE rv.business_id = b.id), 0),
+        (SELECT COUNT(*)::int FROM reviews rv WHERE rv.business_id = b.id),
         COALESCE((SELECT AVG(rv.rating)::float8 FROM reviews rv WHERE rv.listing_id = l.id), 0)::float8,
         (SELECT COUNT(*)::int FROM reviews rv WHERE rv.listing_id = l.id)
     FROM bag_listings l JOIN businesses b ON b.id = l.business_id `
@@ -80,12 +81,17 @@ func (r *BagRepository) NearbyListings(ctx context.Context, f domain.NearbyFilte
 	  AND l.status = 'published'
 	  AND l.quantity_remaining > 0
 	  AND (l.pickup_date + l.pickup_end) > (now() AT TIME ZONE 'Europe/Istanbul')
-	  AND ($4::text = '' OR l.category::text = $4::text)
+	  AND ($4::text = '' OR l.category::text = $4::text
+	    OR ($4::text = 'tatli' AND l.category::text = 'pastane')
+	    OR ($4::text = 'kafe' AND l.category::text = 'cay_evi')
+	    OR ($4::text = 'yemek' AND l.category::text IN ('restoran','hizli_yemek','market','manav','sarkuteri','kasap','diger')))
 	  AND ($5::text = '' OR b.name ILIKE '%' || $5::text || '%' OR l.title ILIKE '%' || $5::text || '%')
-	ORDER BY ` + dist + `, l.pickup_end
+	ORDER BY CASE WHEN $7::text = 'rating' THEN
+	  (SELECT AVG(rv.rating) FROM reviews rv WHERE rv.business_id=b.id) END DESC NULLS LAST,
+	  ` + dist + `, l.pickup_end, l.id
 	LIMIT $6::int`
 
-	rows, err := r.pool.Query(ctx, q, f.Lon, f.Lat, f.RadiusM, string(f.Category), f.Query, f.Limit)
+	rows, err := r.pool.Query(ctx, q, f.Lon, f.Lat, f.RadiusM, string(f.Category), f.Query, f.Limit, f.Sort)
 	if err != nil {
 		return nil, err
 	}
@@ -145,6 +151,15 @@ func (r *BagRepository) createReview(ctx context.Context, userID, targetID strin
 			RETURNING id::text, (SELECT full_name FROM users WHERE users.id = reviews.user_id), rating::int, comment, created_at`
 		targetExistsQuery = `SELECT EXISTS(SELECT 1 FROM bag_listings WHERE id = $1)`
 	case "business":
+		// Serialize changes to the cached aggregate for this business.
+		var lockedID string
+		err := tx.QueryRow(ctx, `SELECT id::text FROM businesses WHERE id = $1 AND is_active AND approval_status = 'approved' FOR UPDATE`, targetID).Scan(&lockedID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, domain.ErrNotFound
+		}
+		if err != nil {
+			return nil, err
+		}
 		insertQuery = `
 			INSERT INTO reviews (user_id, business_id, rating, comment)
 			SELECT $1, b.id, $3, $4
@@ -155,8 +170,6 @@ func (r *BagRepository) createReview(ctx context.Context, userID, targetID strin
 			      JOIN bag_listings l ON l.id = r.listing_id
 			      WHERE r.user_id = $1 AND l.business_id = b.id AND r.status = 'picked_up'
 			  )
-			ON CONFLICT (user_id, business_id) WHERE business_id IS NOT NULL
-			DO UPDATE SET rating = EXCLUDED.rating, comment = EXCLUDED.comment, updated_at = now()
 			RETURNING id::text, (SELECT full_name FROM users WHERE users.id = reviews.user_id), rating::int, comment, created_at`
 		targetExistsQuery = `SELECT EXISTS(SELECT 1 FROM businesses WHERE id = $1)`
 	default:
@@ -232,8 +245,7 @@ func (r *BagRepository) listReviews(ctx context.Context, targetID, target string
 		FROM reviews r
 		JOIN users u ON u.id = r.user_id
 		WHERE r.`+whereClause+`
-		ORDER BY r.created_at DESC
-		LIMIT 50`, targetID)
+		ORDER BY r.created_at DESC, r.id DESC`, targetID)
 	if err != nil {
 		return nil, err
 	}

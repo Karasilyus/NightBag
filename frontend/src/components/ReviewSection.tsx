@@ -31,6 +31,11 @@ const ReviewSection = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
+  const [expanded, setExpanded] = useState(false);
+  const [reportId, setReportId] = useState('');
+  const [reportMessage, setReportMessage] = useState('');
+  const [reportFeedback, setReportFeedback] = useState('');
+  const [reporting, setReporting] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -75,6 +80,23 @@ const ReviewSection = ({
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const reportReview = async () => {
+    const message = reportMessage.trim();
+    if (message.length < 10 || message.length > 1000) {
+      setReportFeedback('Bildirim 10 ile 1000 karakter arasında olmalı.');
+      return;
+    }
+    setReporting(true);
+    try {
+      await reviewsService.report(reportId, message);
+      setReportId('');
+      setReportMessage('');
+      setReportFeedback('Bildirim gönderildi.');
+    } catch (error: any) {
+      setReportFeedback(error.response?.data?.error || 'Bildirim gönderilemedi. Giriş yapıp tekrar dene.');
+    } finally { setReporting(false); }
   };
 
   return (
@@ -134,7 +156,7 @@ const ReviewSection = ({
       {isLoading ? (
         <ActivityIndicator style={styles.loader} color={theme.COLORS.primary} />
       ) : reviewList.reviews.length > 0 ? (
-        reviewList.reviews.map((review: Review) => (
+        (expanded ? reviewList.reviews : reviewList.reviews.slice(0, 5)).map((review: Review) => (
           <View key={review.id} style={styles.reviewCard}>
             <View style={styles.reviewHeading}>
               <Text style={styles.reviewer}>{review.reviewer_name}</Text>
@@ -145,11 +167,34 @@ const ReviewSection = ({
             </View>
             <Text style={styles.reviewComment}>{review.comment}</Text>
             <Text style={styles.reviewDate}>{new Date(review.created_at).toLocaleDateString('tr-TR')}</Text>
+            {target === 'business' && (
+              <TouchableOpacity onPress={() => { setReportId(review.id); setReportMessage(''); setReportFeedback(''); }} accessibilityRole="button">
+                <Text style={styles.success}>Yorumu bildir</Text>
+              </TouchableOpacity>
+            )}
+            {reportId === review.id && (
+              <View>
+                <TextInput style={styles.input} value={reportMessage} onChangeText={setReportMessage}
+                  placeholder="Bildirim nedenini açıkla" multiline maxLength={1000} />
+                <TouchableOpacity onPress={reportReview} disabled={reporting} accessibilityRole="button">
+                  <Text style={styles.success}>{reporting ? 'Gönderiliyor...' : 'Bildirimi gönder'}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => { setReportId(''); setReportFeedback(''); }}>
+                  <Text style={styles.reviewDate}>Vazgeç</Text>
+                </TouchableOpacity>
+              </View>
+            )}
           </View>
         ))
       ) : (
         <Text style={styles.empty}>Henüz yorum yok.</Text>
       )}
+      {!isLoading && reviewList.reviews.length > 5 && (
+        <TouchableOpacity onPress={() => setExpanded(!expanded)} accessibilityRole="button" accessibilityState={{ expanded }}>
+          <Text style={styles.success}>{expanded ? 'Daha az göster' : `Tüm yorumları göster (${reviewList.reviews.length})`}</Text>
+        </TouchableOpacity>
+      )}
+      {!!reportFeedback && <Text style={styles.error}>{reportFeedback}</Text>}
     </View>
   );
 };

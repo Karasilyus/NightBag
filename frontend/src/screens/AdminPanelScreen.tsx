@@ -16,14 +16,15 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import theme from '../constants/theme';
-import { adminService } from '../services/admin.service';
+import { adminService, ReservationAlert } from '../services/admin.service';
 import { authService } from '../services/auth.service';
 
-type Tab = 'overview' | 'businesses' | 'users' | 'complaints';
+type Tab = 'overview' | 'businesses' | 'users' | 'complaints' | 'reservationAlerts';
 
 const CATEGORY_OPTIONS = [
   { value: 'firin', label: 'Fırın' },
   { value: 'kafe', label: 'Kafe' },
+  { value: 'tatli', label: 'Tatlı' },
   { value: 'yemek', label: 'Yemek' },
 ];
 
@@ -35,6 +36,9 @@ const AdminPanelScreen = ({ navigation }: any) => {
   const [businesses, setBusinesses] = useState<any[]>([]);
   const [users, setUsers] = useState<any[]>([]);
   const [complaints, setComplaints] = useState<any[]>([]);
+  const [reservationAlerts, setReservationAlerts] = useState<ReservationAlert[]>([]);
+  const [alertError, setAlertError] = useState('');
+  const [updatingAlert, setUpdatingAlert] = useState('');
   const [query, setQuery] = useState('');
   const [selectedBusiness, setSelectedBusiness] = useState<any>(null);
   const [editBusiness, setEditBusiness] = useState(false);
@@ -44,6 +48,8 @@ const AdminPanelScreen = ({ navigation }: any) => {
   const [selectedUserIds, setSelectedUserIds] = useState<string[]>([]);
   const [bulkPasswordConfirmOpen, setBulkPasswordConfirmOpen] = useState(false);
   const [isSendingBulkPassword, setIsSendingBulkPassword] = useState(false);
+  const [reviewToDelete, setReviewToDelete] = useState('');
+  const [deletingReview, setDeletingReview] = useState(false);
 
   const openBusiness = async (item: any) => {
     setSelectedBusiness(item);
@@ -76,6 +82,9 @@ const AdminPanelScreen = ({ navigation }: any) => {
   };
   const load = async () => {
     setLoading(true);
+    const alertsRequest = adminService.getReservationAlerts()
+      .then((response) => { setReservationAlerts(response.data.alerts); setAlertError(''); })
+      .catch(() => { setAlertError('Rezervasyon uyarıları yüklenemedi.'); });
     try {
       const [dash, biz, usr, cmp] = await Promise.all([
         adminService.getDashboard(),
@@ -90,6 +99,7 @@ const AdminPanelScreen = ({ navigation }: any) => {
     } catch {
       Alert.alert('Hata', 'Admin panel verileri yüklenemedi.');
     } finally {
+      await alertsRequest;
       setLoading(false);
     }
   };
@@ -146,6 +156,28 @@ const AdminPanelScreen = ({ navigation }: any) => {
     } catch {
       Alert.alert('Hata', 'Şikayet durumu güncellenemedi.');
     }
+  };
+
+  const removeReview = async () => {
+    if (!reviewToDelete || deletingReview) return;
+    setDeletingReview(true);
+    try {
+      await adminService.deleteBusinessReview(reviewToDelete);
+      setReviewToDelete('');
+      await load();
+    } catch {
+      Alert.alert('Hata', 'Yorum kaldırılamadı.');
+    } finally { setDeletingReview(false); }
+  };
+
+  const acknowledgeAlert = async (alert: ReservationAlert) => {
+    setUpdatingAlert(alert.id);
+    try {
+      await adminService.setReservationAlertAcknowledged(alert.id, true);
+      setReservationAlerts((current) => current.map((item) =>
+        item.id === alert.id ? { ...item, acknowledged: true } : item));
+    } catch { Alert.alert('Hata', 'Uyarı onaylanamadı.'); }
+    finally { setUpdatingAlert(''); }
   };
 
   const toggleUserSelection = (userId: string) => {
@@ -218,6 +250,7 @@ const AdminPanelScreen = ({ navigation }: any) => {
     { key: 'businesses', label: 'Firmalar', icon: 'storefront-outline' },
     { key: 'users', label: 'Kullanıcılar', icon: 'people-outline' },
     { key: 'complaints', label: 'Şikayetler', icon: 'chatbubbles-outline' },
+    { key: 'reservationAlerts', label: 'Rezervasyon uyarıları', icon: 'warning-outline' },
   ];
 
   const railWidth = width >= 900 ? 220 : 72;
@@ -460,6 +493,36 @@ const AdminPanelScreen = ({ navigation }: any) => {
                           </View>
                         </View>
                         <Text style={styles.complaintMessage}>{item.message}</Text>
+                        {!!item.review_author_name && (
+                          <View style={styles.complaintTargetCard}>
+                            <Text style={styles.rowTitle}>Yorum yazarı: {item.review_author_name}{item.review_author_email ? ` · ${item.review_author_email}` : ''}</Text>
+                            <Text style={styles.complaintMessage}>★ {item.review_rating} · {item.review_comment}</Text>
+                            <Text style={styles.rowTitle}>Rezervasyon ve teslim alma geçmişi</Text>
+                            {(item.review_history || []).length === 0
+                              ? <Text style={styles.rowMeta}>Kayıt bulunamadı.</Text>
+                              : item.review_history.map((entry: any, index: number) => (
+                                <Text key={index} style={styles.rowMeta}>
+                                  {entry.business_name} · {entry.listing_title} · {entry.status === 'picked_up' ? 'Teslim alındı' : entry.status === 'pending_pickup' ? 'Rezerve edildi' : entry.status === 'cancelled' ? 'İptal edildi' : 'Teslim alınmadı'} · {entry.created_at}
+                                </Text>
+                              ))}
+                            {item.review_id ? (
+                              reviewToDelete === item.review_id ? (
+                                <View style={styles.actionRow}>
+                                  <TouchableOpacity style={styles.resolveButton} onPress={removeReview} disabled={deletingReview}>
+                                    <Text style={styles.resolveText}>{deletingReview ? 'Kaldırılıyor...' : 'Kaldırmayı onayla'}</Text>
+                                  </TouchableOpacity>
+                                  <TouchableOpacity style={styles.reviewButton} onPress={() => setReviewToDelete('')}>
+                                    <Text style={styles.reviewText}>Vazgeç</Text>
+                                  </TouchableOpacity>
+                                </View>
+                              ) : (
+                                <TouchableOpacity style={styles.reviewButton} onPress={() => setReviewToDelete(item.review_id)}>
+                                  <Text style={styles.reviewText}>Yorumu kaldır</Text>
+                                </TouchableOpacity>
+                              )
+                            ) : <Text style={styles.rowMeta}>Yorum kaldırılmış.</Text>}
+                          </View>
+                        )}
                         {!!item.admin_note && <Text style={styles.complaintAdminNote}>Son işlem: {item.admin_note}</Text>}
                         {(item.status === 'open' || item.status === 'in_review') && (
                           <View style={styles.actionRow}>
@@ -472,6 +535,27 @@ const AdminPanelScreen = ({ navigation }: any) => {
                               </TouchableOpacity>
                             )}
                           </View>
+                        )}
+                      </View>
+                    </View>
+                  ))}
+                </View>
+              )}
+              {tab === 'reservationAlerts' && (
+                <View style={styles.sectionCard}>
+                  <Text style={styles.rowTitle}>Rezervasyon uyarıları</Text>
+                  {!!alertError && <TouchableOpacity onPress={load}><Text style={styles.reviewText}>{alertError} Tekrar dene</Text></TouchableOpacity>}
+                  {!alertError && reservationAlerts.length === 0 && <Text style={styles.emptyText}>Rezervasyon uyarısı bulunmuyor.</Text>}
+                  {reservationAlerts.map((item) => (
+                    <View key={item.id} style={styles.row}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.rowTitle}>{item.user_name} · {item.user_email}</Text>
+                        <Text style={styles.rowMeta}>{item.incident_type === 'missed_pickup' ? 'Teslim alınmadı' : item.incident_type === 'cancellation' ? 'İptal' : item.incident_type}{item.incident_date ? ` · ${item.incident_date}` : ''} · {item.incident_count} çanta</Text>
+                        <Text style={styles.rowMeta}>Oluşturulma: {item.created_at}</Text>
+                        {item.acknowledged ? <Text style={styles.rowMeta}>Onaylandı</Text> : (
+                          <TouchableOpacity style={styles.reviewButton} disabled={!!updatingAlert} onPress={() => acknowledgeAlert(item)}>
+                            <Text style={styles.reviewText}>{updatingAlert === item.id ? 'Kaydediliyor...' : 'Uyarıyı onayla'}</Text>
+                          </TouchableOpacity>
                         )}
                       </View>
                     </View>

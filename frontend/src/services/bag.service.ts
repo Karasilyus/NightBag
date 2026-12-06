@@ -36,6 +36,15 @@ const categoryDisplayName = (cat: string): string => {
     kafe: 'Kafe',
     tatli: 'Tatlı',
     yemek: 'Yemek',
+    pastane: 'Pastane',
+    cay_evi: 'Çay evi',
+    restoran: 'Restoran',
+    hizli_yemek: 'Hızlı yemek',
+    market: 'Market',
+    manav: 'Manav',
+    sarkuteri: 'Şarküteri',
+    kasap: 'Kasap',
+    diger: 'Diğer',
   };
   return map[cat] || cat;
 };
@@ -62,7 +71,8 @@ export const bagService = {
     searchQuery: string = '',
     lat: number = 40.9845,
     lon: number = 29.0260,
-    radius: number = 5000
+    radius: number = 5000,
+    sort: '' | 'rating' = ''
   ): Promise<{ data: any[] }> => {
     const response = await apiClient.get('/listings/nearby', {
       params: {
@@ -72,6 +82,7 @@ export const bagService = {
         category: categoryToApi(category),
         q: searchQuery.trim(),
         limit: 50,
+        sort,
       },
     });
     if (!Array.isArray(response.data)) {

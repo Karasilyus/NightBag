@@ -282,10 +282,13 @@ func (r *AdminRepository) Complaints(ctx context.Context) ([]domain.Complaint, e
 		SELECT c.id::text,c.reporter_id::text,u.full_name,c.subject,c.message,
 		       COALESCE(c.business_id::text,''),COALESCE(b.name,''),
 		       COALESCE(c.listing_id::text,''),COALESCE(l.title,''),c.status,
-		       COALESCE(c.admin_note,''),to_char(c.created_at,'YYYY-MM-DD HH24:MI')
+		       COALESCE(c.admin_note,''),to_char(c.created_at,'YYYY-MM-DD HH24:MI'),
+		       COALESCE(c.review_id::text,''), COALESCE(c.review_author_id::text,''),
+		       COALESCE(c.review_author_name,''), COALESCE(reviewer.email,''), COALESCE(c.review_comment,''), COALESCE(c.review_rating,0)::int
 		FROM complaints c JOIN users u ON u.id=c.reporter_id
 		LEFT JOIN businesses b ON b.id=c.business_id
 		LEFT JOIN bag_listings l ON l.id=c.listing_id
+		LEFT JOIN users reviewer ON reviewer.id=c.review_author_id
 		ORDER BY c.created_at DESC`)
 	if err != nil { return nil, err }
 	defer rows.Close()
@@ -293,12 +296,35 @@ func (r *AdminRepository) Complaints(ctx context.Context) ([]domain.Complaint, e
 	for rows.Next() {
 		var c domain.Complaint
 		if err := rows.Scan(&c.ID,&c.ReporterID,&c.ReporterName,&c.Subject,&c.Message,
-			&c.BusinessID,&c.BusinessName,&c.ListingID,&c.ListingTitle,&c.Status,&c.AdminNote,&c.CreatedAt); err != nil {
+			&c.BusinessID,&c.BusinessName,&c.ListingID,&c.ListingTitle,&c.Status,&c.AdminNote,&c.CreatedAt,
+			&c.ReviewID,&c.ReviewAuthorID,&c.ReviewAuthorName,&c.ReviewAuthorEmail,&c.ReviewComment,&c.ReviewRating); err != nil {
 			return nil, err
 		}
 		items=append(items,c)
 	}
-	return items,rows.Err()
+	if err := rows.Err(); err != nil { return nil, err }
+	rows.Close()
+	for i := range items {
+		if items[i].ReviewAuthorID == "" { continue }
+		history, err := r.pool.Query(ctx, `SELECT b.name, l.title, r.status::text,
+			to_char(r.created_at,'YYYY-MM-DD HH24:MI')
+			FROM reservations r JOIN bag_listings l ON l.id=r.listing_id
+			JOIN businesses b ON b.id=l.business_id
+			WHERE r.user_id=$1 AND l.business_id=$2
+			  AND r.status IN ('pending_pickup','picked_up','cancelled','expired')
+			ORDER BY r.created_at DESC`, items[i].ReviewAuthorID, items[i].BusinessID)
+		if err != nil { return nil, err }
+		items[i].ReviewHistory = []domain.ReviewReservation{}
+		for history.Next() {
+			var entry domain.ReviewReservation
+			if err := history.Scan(&entry.BusinessName,&entry.ListingTitle,&entry.Status,&entry.CreatedAt); err != nil { history.Close(); return nil, err }
+			items[i].ReviewHistory = append(items[i].ReviewHistory, entry)
+		}
+		err = history.Err()
+		history.Close()
+		if err != nil { return nil, err }
+	}
+	return items,nil
 }
 
 func (r *AdminRepository) UpdateComplaint(ctx context.Context, complaintID,status,note string) error {

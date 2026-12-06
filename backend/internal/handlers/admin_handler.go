@@ -2,6 +2,8 @@ package handlers
 
 import (
 	"net/http"
+	"strings"
+	"unicode/utf8"
 
 	"nightbag/internal/core/domain"
 	"nightbag/internal/core/services"
@@ -30,7 +32,42 @@ func (h *AdminHandler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/admin/complaints", h.auth(h.complaints))
 	mux.HandleFunc("PATCH /api/v1/admin/complaints/{id}", h.auth(h.updateComplaint))
 	mux.HandleFunc("POST /api/v1/complaints", h.userAuth(h.createComplaint))
+	mux.HandleFunc("GET /api/v1/businesses", h.publicBusinesses)
+	mux.HandleFunc("GET /api/v1/businesses/{id}", h.publicBusiness)
+	mux.HandleFunc("POST /api/v1/reviews/{id}/reports", h.userAuth(h.reportBusinessReview))
+	mux.HandleFunc("DELETE /api/v1/admin/reviews/{id}", h.auth(h.deleteBusinessReview))
 	mux.HandleFunc("GET /api/v1/users/me/notifications", h.userAuth(h.notifications))
+}
+
+func (h *AdminHandler) publicBusinesses(w http.ResponseWriter, r *http.Request) {
+	items, err := h.repo.PublicBusinesses(r.Context())
+	if err != nil { writeError(w, err); return }
+	writeJSON(w, http.StatusOK, items)
+}
+
+func (h *AdminHandler) publicBusiness(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathUUID(w, r, "id"); if !ok { return }
+	item, err := h.repo.PublicBusiness(r.Context(), id)
+	if err != nil { writeError(w, err); return }
+	writeJSON(w, http.StatusOK, item)
+}
+
+func (h *AdminHandler) reportBusinessReview(w http.ResponseWriter, r *http.Request, userID string) {
+	id, ok := pathUUID(w, r, "id"); if !ok { return }
+	var req struct { Message string `json:"message"` }
+	if !decode(w, r, &req) { return }
+	req.Message = strings.TrimSpace(req.Message)
+	if n := utf8.RuneCountInString(req.Message); n < 10 || n > 1000 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"Bildirim 10 ile 1000 karakter arasında olmalı"}); return
+	}
+	if err := h.repo.ReportBusinessReview(r.Context(), userID, id, req.Message); err != nil { writeError(w, err); return }
+	w.WriteHeader(http.StatusCreated)
+}
+
+func (h *AdminHandler) deleteBusinessReview(w http.ResponseWriter, r *http.Request, _ string) {
+	id, ok := pathUUID(w, r, "id"); if !ok { return }
+	if err := h.repo.DeleteBusinessReview(r.Context(), id); err != nil { writeError(w, err); return }
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *AdminHandler) userAuth(next func(http.ResponseWriter, *http.Request, string)) http.HandlerFunc {
@@ -102,7 +139,7 @@ func (h *AdminHandler) updateBusiness(w http.ResponseWriter, r *http.Request, _ 
 	if !decode(w,r,&b) { return }
 	b.ID=id
 	if b.Name==""||b.Address==""{writeJSON(w,http.StatusBadRequest,map[string]string{"error":"firma adı ve adres zorunlu"});return}
-	if b.Category!="firin"&&b.Category!="kafe"&&b.Category!="yemek"{writeJSON(w,http.StatusBadRequest,map[string]string{"error":"geçersiz kategori"});return}
+	if b.Category!="firin"&&b.Category!="kafe"&&b.Category!="tatli"&&b.Category!="yemek"{writeJSON(w,http.StatusBadRequest,map[string]string{"error":"geçersiz kategori"});return}
 	if b.Lat < -90 || b.Lat > 90 || b.Lon < -180 || b.Lon > 180 {writeJSON(w,http.StatusBadRequest,map[string]string{"error":"geçersiz konum"});return}
 	data,err:=h.repo.UpdateBusiness(r.Context(),id,b)
 	if err!=nil{writeError(w,err);return}

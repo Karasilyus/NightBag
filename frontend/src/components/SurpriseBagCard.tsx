@@ -17,6 +17,8 @@ interface SurpriseBagCardProps {
   imageUrl: string;
   remainingBags: number;
   coordinate?: { latitude: number; longitude: number };
+  rating?: number;
+  reviewCount?: number;
   isMapCard?: boolean; // Harita sayfasındaki yatay kartlar için
   isMapSidebarCard?: boolean;
   webGrid?: boolean;
@@ -107,7 +109,7 @@ const SurpriseBagCard: React.FC<SurpriseBagCardProps> = (props) => {
         isMapCard && styles.mapCard,
         isMapSidebarCard && styles.mapSidebarCard,
       ]}
-      onPress={() => navigation.navigate('BagDetails', { bag: { id: props.id, businessId: props.businessId, businessName, bagType, distance, timeInfo, price, originalPrice, imageUrl, remainingBags, coordinate } })}
+      onPress={() => navigation.navigate('BagDetails', props.id ? { listingId: props.id } : { bag: props })}
     >
       <View style={[
         styles.imageContainer,
@@ -143,6 +145,7 @@ const SurpriseBagCard: React.FC<SurpriseBagCardProps> = (props) => {
         isMapSidebarCard && styles.mapSidebarContent,
       ]}>
         <Text style={styles.businessName}>{businessName}</Text>
+        <Text style={styles.timeText}>★ {props.reviewCount ? (props.rating ?? 0).toFixed(1) : 'Yeni'} · {props.reviewCount ?? 0} işletme yorumu</Text>
         <Text style={styles.bagInfo}>{bagType} • {distance}</Text>
         
         <View style={styles.timeRow}>

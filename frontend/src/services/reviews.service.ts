@@ -21,6 +21,9 @@ const reviewPath = (target: ReviewTarget, id: string) => (
 );
 
 export const reviewsService = {
+  report: async (id: string, message: string): Promise<void> => {
+    await apiClient.post(`/reviews/${id}/reports`, { message });
+  },
   list: async (target: ReviewTarget, id: string): Promise<ReviewList> => {
     const response = await apiClient.get<ReviewList>(reviewPath(target, id));
     if (!Array.isArray(response.data?.reviews) || !Number.isFinite(response.data.rating) || !Number.isFinite(response.data.review_count)) {

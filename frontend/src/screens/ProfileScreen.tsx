@@ -23,6 +23,7 @@ const ProfileScreen = ({ navigation }: any) => {
     business_id: '',
     business_approval_status: '' as '' | 'pending' | 'approved' | 'rejected',
     profilePhone: '',
+    profilePhotoUrl: null as string | null,
     profileStats: { savedBags: 0, moneySaved: 0 },
     savedBusinesses: [] as FavoriteBusiness[]
   });
@@ -59,7 +60,7 @@ const ProfileScreen = ({ navigation }: any) => {
       ]);
       const [currentUserResult, preferencesResult, statsResult, favoritesResult, notificationsResult] = results;
       const failures = results.filter((result) => result.status === 'rejected').length;
-      let profileDetails: { fullName: string; phone: string } | null = null;
+      let profileDetails: { fullName: string; phone: string; photoUrl: string | null } | null = null;
       let profileDetailsError = false;
 
       if (preferencesResult.status === 'fulfilled') {
@@ -97,6 +98,7 @@ const ProfileScreen = ({ navigation }: any) => {
           ...currentUser,
           fullName: profileDetails?.fullName || currentUser.fullName,
           profilePhone: profileDetails?.phone || '',
+          profilePhotoUrl: profileDetails?.photoUrl || null,
           profileStats: statsResult.status === 'fulfilled' ? statsResult.value : previous.profileStats,
           savedBusinesses: favoritesResult.status === 'fulfilled'
             ? favoritesResult.value
@@ -346,9 +348,15 @@ const ProfileScreen = ({ navigation }: any) => {
         )}
         {/* Kullanıcı Kartı */}
         <View style={styles.userRow}>
-          <View style={styles.avatar}>
-            <Text style={styles.avatarText}>{getInitials(user.fullName)}</Text>
-          </View>
+          {user.profilePhotoUrl
+            ? <Image
+                source={{ uri: user.profilePhotoUrl }}
+                style={styles.avatarImage}
+                accessibilityLabel={`${user.fullName} profil fotoğrafı`}
+              />
+            : <View style={styles.avatar}>
+                <Text style={styles.avatarText}>{getInitials(user.fullName)}</Text>
+              </View>}
           <View style={styles.userInfo}>
             <Text style={styles.userName}>{user.fullName}</Text>
             <Text style={styles.userContact}>{user.email}</Text>
@@ -676,6 +684,7 @@ const styles = StyleSheet.create({
   passwordWarningText: { ...theme.FONTS.caption, color: theme.COLORS.textSecondary, marginTop: 2 },
   userRow: { flexDirection: 'row', alignItems: 'center', marginBottom: theme.SIZES.xl },
   avatar: { width: 64, height: 64, borderRadius: 32, backgroundColor: theme.COLORS.primary, justifyContent: 'center', alignItems: 'center' },
+  avatarImage: { width: 64, height: 64, borderRadius: 32, backgroundColor: theme.COLORS.primary },
   avatarText: { ...theme.FONTS.h2, color: theme.COLORS.card },
   userInfo: { marginLeft: theme.SIZES.m },
   userName: { ...theme.FONTS.h3, color: theme.COLORS.text, marginBottom: 4 },

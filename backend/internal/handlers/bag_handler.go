@@ -221,6 +221,7 @@ func (h *BagHandler) nearby(w http.ResponseWriter, r *http.Request) {
 		Category: domain.BagCategory(q.Get("category")),
 		Query:    q.Get("q"),
 		Limit:    limit,
+		Sort:     q.Get("sort"),
 	})
 	if err != nil {
 		writeError(w, err)

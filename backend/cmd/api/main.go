@@ -162,6 +162,8 @@ func main() {
 	bagHandler := handlers.NewBagHandler(svc, authSvc, paymentService, notificationDispatcher)
 	paymentHandler := handlers.NewPaymentHandler(paymentService, authSvc)
 	adminHandler := handlers.NewAdminHandler(adminRepo, authSvc)
+	userPhotoHandler := handlers.NewUserPhotoHandler(pool, authSvc, getenv("UPLOAD_DIR", "./uploads"))
+	reservationAlertHandler := handlers.NewReservationAlertHandler(pool, authSvc)
 	go notificationDispatcher.Run(ctx)
 
 	if !isProd {
@@ -184,6 +186,8 @@ func main() {
 	bagHandler.Register(mux)
 	paymentHandler.Register(mux)
 	adminHandler.Register(mux)
+	userPhotoHandler.Register(mux)
+	reservationAlertHandler.Register(mux)
 
 	srv := &http.Server{
 		Addr:              ":" + port,

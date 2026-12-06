@@ -6,15 +6,10 @@ import theme from '../constants/theme';
 import { businessService } from '../services/business.service';
 import { authService } from '../services/auth.service';
 import { resolveMediaUrl } from '../services/api';
+import { BUSINESS_CATEGORIES } from '../constants/businessCategories';
 
-const CATEGORIES = ['Fırın', 'Kafe', 'Tatlı', 'Yemek'];
-const CATEGORY_ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
-  'Fırın': 'restaurant-outline',
-  'Kafe': 'cafe-outline',
-  'Tatlı': 'ice-cream-outline',
-  'Yemek': 'fast-food-outline',
-};
 const QUANTITY_PRESETS = [1, 5, 10, 20];
+type ListingField = 'originalPrice' | 'price' | 'quantity' | 'pickupDate' | 'pickupStart' | 'pickupEnd';
 
 const CreateBagScreen = ({ route, navigation }: any) => {
   const routeBusinessId = route?.params?.businessId;
@@ -22,6 +17,7 @@ const CreateBagScreen = ({ route, navigation }: any) => {
   const [businessLoadError, setBusinessLoadError] = useState('');
   const [businessLoadAttempt, setBusinessLoadAttempt] = useState(0);
   const [activeCategory, setActiveCategory] = useState('Fırın');
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<ListingField, string>>>({});
   const [originalPrice, setOriginalPrice] = useState('350');
   const [price, setPrice] = useState('125');
   const [bagCount, setBagCount] = useState(12);
@@ -77,7 +73,16 @@ const CreateBagScreen = ({ route, navigation }: any) => {
         quality: 0.8,
       });
       if (!result.canceled && result.assets[0]?.uri) {
-        setSelectedImage(result.assets[0]);
+        const image = result.assets[0];
+        if (image.fileSize && image.fileSize > 5 * 1024 * 1024) {
+          Alert.alert('Fotoğraf çok büyük', 'Fotoğraf 5 MB’tan küçük olmalı. Daha küçük bir JPEG veya PNG seçin.');
+          return;
+        }
+        if (image.mimeType && !['image/jpeg', 'image/png'].includes(image.mimeType)) {
+          Alert.alert('Desteklenmeyen fotoğraf', 'Yalnızca JPEG veya PNG fotoğrafları yükleyebilirsiniz.');
+          return;
+        }
+        setSelectedImage(image);
       }
     } catch (error) {
       console.error('Çanta fotoğrafı seçilemedi:', error);
@@ -96,17 +101,21 @@ const CreateBagScreen = ({ route, navigation }: any) => {
     return `${year}-${month}-${day}`;
   };
 
-  const categoryToApi = (cat: string): string => {
-    const map: Record<string, string> = {
-      'Fırın': 'firin',
-      'Kafe': 'kafe',
-      'Tatlı': 'tatli',
-      'Yemek': 'yemek',
-    };
-    return map[cat] || 'firin';
+  const selectedCategory = BUSINESS_CATEGORIES.find((category) => category.label === activeCategory)
+    || BUSINESS_CATEGORIES[0];
+
+  const updateValidatedField = (field: ListingField, value: string, update: (next: string) => void) => {
+    update(value);
+    setFieldErrors((current) => ({ ...current, [field]: undefined }));
+  };
+
+  const updateBagCount = (nextCount: number) => {
+    setBagCount(Math.min(500, Math.max(1, nextCount)));
+    setFieldErrors((current) => ({ ...current, quantity: undefined }));
   };
 
   const handlePublish = async () => {
+    setFieldErrors({});
     if (approvalStatus === 'pending') {
       Alert.alert(
         'Onay bekleniyor',
@@ -129,39 +138,62 @@ const CreateBagScreen = ({ route, navigation }: any) => {
     const origVal = parseFloat(originalPrice.replace(',', '.'));
     const prVal = parseFloat(price.replace(',', '.'));
 
-    if (isNaN(origVal) || origVal <= 0) {
-      Alert.alert('Hata', 'Lütfen geçerli bir orijinal değer girin.');
-      return;
-    }
-    if (isNaN(prVal) || prVal <= 0 || prVal > origVal) {
-      Alert.alert('Hata', 'İndirimli fiyat 0\'dan büyük ve orijinal değerden küçük olmalıdır.');
-      return;
-    }
-
     const startFormatted = pickupStart.replace('.', ':').trim();
     const endFormatted = pickupEnd.replace('.', ':').trim();
     const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
-    if (!timePattern.test(startFormatted) || !timePattern.test(endFormatted)) {
-      Alert.alert('Hata', 'Teslim saatlerini SS:DD biçiminde girin (örn. 20:00).');
-      return;
+    const errors: Partial<Record<ListingField, string>> = {};
+    if (!Number.isFinite(origVal) || origVal <= 0 || origVal > 99_999_999.99) {
+      errors.originalPrice = 'Piyasa değeri 0’dan büyük ve 99.999.999,99 TL’den düşük olmalı.';
     }
-    if (startFormatted >= endFormatted) {
-      Alert.alert('Hata', 'Teslim bitiş saati başlangıç saatinden sonra olmalıdır.');
-      return;
+    if (!Number.isFinite(prVal) || prVal <= 0 || prVal > origVal || prVal > 99_999_999.99) {
+      errors.price = 'Çanta fiyatı 0’dan büyük, piyasa değerinden düşük ve 99.999.999,99 TL’den fazla olmamalı.';
     }
-    if (!Number.isInteger(bagCount) || bagCount < 1) {
-      Alert.alert('Hata', 'En az bir çanta yayınlamalısınız.');
+    if (!Number.isInteger(bagCount) || bagCount < 1 || bagCount > 500) {
+      errors.quantity = '1 ile 500 arasında çanta adedi seçin.';
+    }
+    if (!timePattern.test(startFormatted)) {
+      errors.pickupStart = 'Başlangıç saatini SS:DD biçiminde yazın (örn. 20:00).';
+    }
+    if (!timePattern.test(endFormatted)) {
+      errors.pickupEnd = 'Bitiş saatini SS:DD biçiminde yazın (örn. 21:00).';
+    }
+    if (timePattern.test(startFormatted) && timePattern.test(endFormatted) && startFormatted >= endFormatted) {
+      errors.pickupEnd = 'Teslim bitiş saati başlangıç saatinden sonra olmalı.';
+    }
+    if (
+      pickupDayOffset === 0
+      && timePattern.test(startFormatted)
+      && startFormatted <= `${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`
+    ) {
+      errors.pickupStart = 'Bugün için başlangıç saati şu andan ileri olmalı.';
+    }
+    if (Object.keys(errors).length > 0) {
+      setFieldErrors(errors);
+      Alert.alert('Eksik veya hatalı bilgi', 'İşaretli alanları kontrol edip düzeltin.');
       return;
     }
 
     setIsPublishing(true);
     try {
-      const photoUrl = selectedImage
-        ? await businessService.uploadListingPhoto(selectedImage)
-        : undefined;
+      let photoUrl: string | undefined;
+      if (selectedImage) {
+        try {
+          photoUrl = await businessService.uploadListingPhoto(selectedImage);
+        } catch (error: any) {
+          console.error('Çanta fotoğrafı yüklenemedi:', error);
+          const serverMessage = error.response?.data?.error;
+          Alert.alert(
+            'Fotoğraf yüklenemedi',
+            serverMessage
+              ? `${serverMessage} JPEG veya PNG bir görsel deneyin, internet bağlantınızı kontrol edin ve yeniden yükleyin.`
+              : 'Fotoğraf sunucuya aktarılamadı. JPEG veya PNG bir görsel deneyin, dosyanın boyutunu kontrol edip tekrar yükleyin.',
+          );
+          return;
+        }
+      }
       await businessService.createListing(businessId, {
-        title: `${activeCategory} sürpriz çantası`,
-        category: categoryToApi(activeCategory),
+        title: `${selectedCategory.label} sürpriz çantası`,
+        category: selectedCategory.bagCategory,
         description: description.trim(),
         allergenNote: allergenNote.trim(),
         originalValue: origVal,
@@ -177,6 +209,14 @@ const CreateBagScreen = ({ route, navigation }: any) => {
       navigation.goBack();
     } catch (error: any) {
       const errMsg = error.response?.data?.error || error.message || 'Çantalar yayınlanırken bir sorun oluştu.';
+      const lowerMessage = String(errMsg).toLocaleLowerCase('tr-TR');
+      if (lowerMessage.includes('tarih')) {
+        setFieldErrors((current) => ({ ...current, pickupDate: errMsg }));
+      } else if (lowerMessage.includes('başlangıç') || lowerMessage.includes('pickup_start')) {
+        setFieldErrors((current) => ({ ...current, pickupStart: errMsg }));
+      } else if (lowerMessage.includes('saat') || lowerMessage.includes('pickup_end')) {
+        setFieldErrors((current) => ({ ...current, pickupEnd: errMsg }));
+      }
       Alert.alert('Yayınlama Hatası', errMsg);
     } finally {
       setIsPublishing(false);
@@ -231,20 +271,20 @@ const CreateBagScreen = ({ route, navigation }: any) => {
             </View>
           </View>
           <View style={styles.categoryGrid}>
-            {CATEGORIES.map((category) => {
-              const isSelected = activeCategory === category;
+            {BUSINESS_CATEGORIES.map((category) => {
+              const isSelected = activeCategory === category.label;
               return (
                 <TouchableOpacity
-                  key={category}
+                  key={category.value}
                   style={[styles.categoryCard, isSelected && styles.categoryCardActive]}
-                  onPress={() => setActiveCategory(category)}
+                  onPress={() => setActiveCategory(category.label)}
                   accessibilityRole="button"
                   accessibilityState={{ selected: isSelected }}
                 >
                   <View style={[styles.categoryIcon, isSelected && styles.categoryIconActive]}>
-                    <Ionicons name={CATEGORY_ICONS[category]} size={21} color={isSelected ? theme.COLORS.card : theme.COLORS.primary} />
+                    <Ionicons name={category.icon} size={21} color={isSelected ? theme.COLORS.card : theme.COLORS.primary} />
                   </View>
-                  <Text style={[styles.categoryText, isSelected && styles.categoryTextActive]}>{category}</Text>
+                  <Text style={[styles.categoryText, isSelected && styles.categoryTextActive]}>{category.label}</Text>
                   {isSelected && <Ionicons name="checkmark-circle" size={18} color={theme.COLORS.primary} style={styles.categoryCheck} />}
                 </TouchableOpacity>
               );
@@ -266,14 +306,16 @@ const CreateBagScreen = ({ route, navigation }: any) => {
                   <TextInput
                     style={styles.input}
                     value={originalPrice}
-                    onChangeText={setOriginalPrice}
+                    onChangeText={(value) => updateValidatedField('originalPrice', value, setOriginalPrice)}
                     keyboardType="decimal-pad"
                     placeholder="350"
                     placeholderTextColor={theme.COLORS.textSecondary}
                     accessibilityLabel="Piyasa değeri"
+                    accessibilityHint={fieldErrors.originalPrice}
                   />
                   <Text style={styles.currency}>₺</Text>
                 </View>
+                {fieldErrors.originalPrice ? <Text accessibilityRole="alert" style={styles.fieldError}>{fieldErrors.originalPrice}</Text> : null}
               </View>
               <View style={styles.priceInputBox}>
                 <View style={styles.priceLabelRow}>
@@ -284,14 +326,16 @@ const CreateBagScreen = ({ route, navigation }: any) => {
                   <TextInput
                     style={styles.input}
                     value={price}
-                    onChangeText={setPrice}
+                    onChangeText={(value) => updateValidatedField('price', value, setPrice)}
                     keyboardType="decimal-pad"
                     placeholder="125"
                     placeholderTextColor={theme.COLORS.textSecondary}
                     accessibilityLabel="İndirimli çanta fiyatı"
+                    accessibilityHint={fieldErrors.price}
                   />
                   <Text style={styles.currency}>₺</Text>
                 </View>
+                {fieldErrors.price ? <Text accessibilityRole="alert" style={styles.fieldError}>{fieldErrors.price}</Text> : null}
               </View>
             </View>
             <View style={styles.savingsRow}>
@@ -318,7 +362,7 @@ const CreateBagScreen = ({ route, navigation }: any) => {
               <View style={styles.counterControl}>
                 <TouchableOpacity
                   style={[styles.counterButton, bagCount <= 1 && styles.counterButtonDisabled]}
-                  onPress={() => setBagCount(Math.max(1, bagCount - 1))}
+                  onPress={() => updateBagCount(bagCount - 1)}
                   disabled={bagCount <= 1}
                   accessibilityRole="button"
                   accessibilityLabel="Çanta adedini azalt"
@@ -327,8 +371,9 @@ const CreateBagScreen = ({ route, navigation }: any) => {
                 </TouchableOpacity>
                 <Text style={styles.counterValue}>{bagCount}</Text>
                 <TouchableOpacity
-                  style={styles.counterButton}
-                  onPress={() => setBagCount(bagCount + 1)}
+                  style={[styles.counterButton, bagCount >= 500 && styles.counterButtonDisabled]}
+                  onPress={() => updateBagCount(bagCount + 1)}
+                  disabled={bagCount >= 500}
                   accessibilityRole="button"
                   accessibilityLabel="Çanta adedini artır"
                 >
@@ -336,12 +381,13 @@ const CreateBagScreen = ({ route, navigation }: any) => {
                 </TouchableOpacity>
               </View>
             </View>
+            {fieldErrors.quantity ? <Text accessibilityRole="alert" style={styles.fieldError}>{fieldErrors.quantity}</Text> : null}
             <View style={styles.quantityPresets}>
               {QUANTITY_PRESETS.map((quantity) => (
                 <TouchableOpacity
                   key={quantity}
                   style={[styles.quantityPreset, bagCount === quantity && styles.quantityPresetActive]}
-                  onPress={() => setBagCount(quantity)}
+                  onPress={() => updateBagCount(quantity)}
                   accessibilityRole="button"
                 >
                   <Text style={[styles.quantityPresetText, bagCount === quantity && styles.quantityPresetTextActive]}>
@@ -432,7 +478,10 @@ const CreateBagScreen = ({ route, navigation }: any) => {
                   <TouchableOpacity
                     key={dayOffset}
                     style={[styles.dateOption, pickupDayOffset === dayOffset && styles.dateOptionActive]}
-                    onPress={() => setPickupDayOffset(dayOffset)}
+                    onPress={() => {
+                      setPickupDayOffset(dayOffset);
+                      setFieldErrors((current) => ({ ...current, pickupDate: undefined }));
+                    }}
                     accessibilityRole="button"
                     accessibilityState={{ selected: pickupDayOffset === dayOffset }}
                   >
@@ -445,6 +494,7 @@ const CreateBagScreen = ({ route, navigation }: any) => {
                 );
               })}
             </View>
+            {fieldErrors.pickupDate ? <Text accessibilityRole="alert" style={styles.fieldError}>{fieldErrors.pickupDate}</Text> : null}
             <View style={styles.timeRow}>
               <View style={styles.timeBox}>
                 <Text style={styles.inputLabel}>BAŞLANGIÇ</Text>
@@ -453,13 +503,14 @@ const CreateBagScreen = ({ route, navigation }: any) => {
                   <TextInput
                     style={styles.timeInput}
                     value={pickupStart}
-                    onChangeText={setPickupStart}
+                    onChangeText={(value) => updateValidatedField('pickupStart', value, setPickupStart)}
                     placeholder="20:00"
                     keyboardType="numbers-and-punctuation"
                     maxLength={5}
                     accessibilityLabel="Teslim alma başlangıç saati"
                   />
                 </View>
+                {fieldErrors.pickupStart ? <Text accessibilityRole="alert" style={styles.fieldError}>{fieldErrors.pickupStart}</Text> : null}
               </View>
               <View style={styles.timeArrow}><Ionicons name="arrow-forward" size={16} color={theme.COLORS.textSecondary} /></View>
               <View style={styles.timeBox}>
@@ -469,13 +520,14 @@ const CreateBagScreen = ({ route, navigation }: any) => {
                   <TextInput
                     style={styles.timeInput}
                     value={pickupEnd}
-                    onChangeText={setPickupEnd}
+                    onChangeText={(value) => updateValidatedField('pickupEnd', value, setPickupEnd)}
                     placeholder="21:00"
                     keyboardType="numbers-and-punctuation"
                     maxLength={5}
                     accessibilityLabel="Teslim alma bitiş saati"
                   />
                 </View>
+                {fieldErrors.pickupEnd ? <Text accessibilityRole="alert" style={styles.fieldError}>{fieldErrors.pickupEnd}</Text> : null}
               </View>
             </View>
             <Text style={styles.timeHint}>24 saat biçimi kullan. Örnek: 20:00</Text>
@@ -492,11 +544,11 @@ const CreateBagScreen = ({ route, navigation }: any) => {
             {(selectedImage?.uri || businessPhotoUrl)
               ? <Image source={{ uri: selectedImage?.uri || businessPhotoUrl || undefined }} style={styles.previewPhoto} />
               : <View style={styles.previewCategoryIcon}>
-                <Ionicons name={CATEGORY_ICONS[activeCategory]} size={25} color={theme.COLORS.primary} />
+                <Ionicons name={selectedCategory.icon} size={25} color={theme.COLORS.primary} />
               </View>}
             <View style={styles.previewInfo}>
               <Text style={styles.previewBusiness}>İşletmeniz</Text>
-              <Text style={styles.previewBagTitle}>{activeCategory} sürpriz çantası</Text>
+              <Text style={styles.previewBagTitle}>{selectedCategory.label} sürpriz çantası</Text>
               <View style={styles.previewMeta}>
                 <Ionicons name="time-outline" size={13} color={theme.COLORS.textSecondary} />
                 <Text style={styles.previewMetaText}>{pickupStart} – {pickupEnd}</Text>
@@ -593,6 +645,7 @@ const styles = StyleSheet.create({
   quantityHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   fieldTitle: { ...theme.FONTS.body2, fontWeight: '700', color: theme.COLORS.text },
   fieldDescription: { ...theme.FONTS.caption, color: theme.COLORS.textSecondary, marginTop: 3 },
+  fieldError: { ...theme.FONTS.caption, color: theme.COLORS.error, marginTop: theme.SIZES.xs },
   counterControl: { flexDirection: 'row', alignItems: 'center', gap: theme.SIZES.s },
   counterButton: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 19, backgroundColor: theme.COLORS.background, borderWidth: 1, borderColor: theme.COLORS.border },
   counterButtonDisabled: { opacity: 0.55 },

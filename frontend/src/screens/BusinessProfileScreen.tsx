@@ -233,6 +233,19 @@ const BusinessProfileScreen = ({ navigation, route }: any) => {
               })}
             </View>
 
+            <Text style={styles.label}>İşletme hakkında</Text>
+            <TextInput
+              style={[styles.input, styles.multilineInput, styles.aboutInput]}
+              value={details.description}
+              onChangeText={(value) => updateField('description', value)}
+              placeholder="İşletmenizi, ürünlerinizi ve müşterilerin bilmesini istediğiniz bilgileri anlatın."
+              multiline
+              maxLength={2000}
+              textAlignVertical="top"
+              accessibilityLabel="İşletme hakkında"
+            />
+            <Text style={styles.photoHint}>{details.description.length}/2000</Text>
+
             <Text style={styles.label}>Açık adres</Text>
             <TextInput
               style={[styles.input, styles.multilineInput]}
@@ -323,6 +336,7 @@ const styles = StyleSheet.create({
   label: { ...theme.FONTS.caption, fontWeight: '600', color: theme.COLORS.text, marginBottom: theme.SIZES.xs },
   input: { minHeight: 52, borderWidth: 1, borderColor: theme.COLORS.border, borderRadius: theme.SIZES.radius, paddingHorizontal: theme.SIZES.m, color: theme.COLORS.text, marginBottom: theme.SIZES.m, ...theme.FONTS.body2 },
   multilineInput: { minHeight: 78, paddingTop: theme.SIZES.m, textAlignVertical: 'top' },
+  aboutInput: { minHeight: 120 },
   categories: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.SIZES.s, marginBottom: theme.SIZES.m },
   category: { minHeight: 42, justifyContent: 'center', paddingHorizontal: theme.SIZES.m, borderWidth: 1, borderColor: theme.COLORS.border, borderRadius: theme.SIZES.radius, backgroundColor: theme.COLORS.card },
   categorySelected: { borderColor: theme.COLORS.primary, backgroundColor: theme.COLORS.tagBackground },

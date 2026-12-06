@@ -6,21 +6,7 @@ import { authService } from '../services/auth.service';
 import { preferencesService } from '../services/preferences.service';
 import { checkPasswordBreach, getPasswordStrengthScore } from '../services/password-security.service';
 import LegalDraftNotice from '../components/LegalDraftNotice';
-
-const BUSINESS_CATEGORIES = [
-  { value: 'bakery', label: 'Fırın', apiCategory: 'firin', icon: 'restaurant-outline' as const },
-  { value: 'pastry', label: 'Pastane', apiCategory: 'tatli', icon: 'ice-cream-outline' as const },
-  { value: 'dessert', label: 'Tatlıcı', apiCategory: 'tatli', icon: 'ice-cream-outline' as const },
-  { value: 'cafe', label: 'Kafe', apiCategory: 'kafe', icon: 'cafe-outline' as const },
-  { value: 'tea-house', label: 'Çay evi', apiCategory: 'kafe', icon: 'cafe-outline' as const },
-  { value: 'restaurant', label: 'Restoran', apiCategory: 'yemek', icon: 'restaurant-outline' as const },
-  { value: 'fast-food', label: 'Hızlı yemek', apiCategory: 'yemek', icon: 'fast-food-outline' as const },
-  { value: 'market', label: 'Market', apiCategory: 'yemek', icon: 'basket-outline' as const },
-  { value: 'produce', label: 'Manav', apiCategory: 'yemek', icon: 'nutrition-outline' as const },
-  { value: 'deli', label: 'Şarküteri', apiCategory: 'yemek', icon: 'fast-food-outline' as const },
-  { value: 'butcher', label: 'Kasap', apiCategory: 'yemek', icon: 'fast-food-outline' as const },
-  { value: 'other', label: 'Diğer', apiCategory: 'yemek', icon: 'ellipsis-horizontal-circle-outline' as const },
-];
+import { BUSINESS_CATEGORIES } from '../constants/businessCategories';
 const AuthScreen = ({ navigation }: any) => {
   const [isLogin, setIsLogin] = useState(true);
   const [email, setEmail] = useState('');

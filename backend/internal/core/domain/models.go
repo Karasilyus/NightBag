@@ -22,7 +22,8 @@ const (
 
 func (c BagCategory) Valid() bool {
 	switch c {
-	case CategoryFirin, CategoryKafe, CategoryYemek, CategoryTatli:
+	case CategoryFirin, CategoryKafe, CategoryYemek, CategoryTatli,
+		"pastane", "cay_evi", "restoran", "hizli_yemek", "market", "manav", "sarkuteri", "kasap", "diger":
 		return true
 	}
 	return false
@@ -82,6 +83,7 @@ type FavoriteBusiness struct {
 }
 
 type NearbyFilter struct {
+	Sort     string
 	Lon      float64
 	Lat      float64
 	RadiusM  float64
@@ -275,16 +277,30 @@ type AdminUser struct {
 }
 
 type Complaint struct {
-	ID           string `json:"id"`
-	ReporterID   string `json:"reporter_id"`
-	ReporterName string `json:"reporter_name"`
-	Subject      string `json:"subject"`
-	Message      string `json:"message"`
-	BusinessID   string `json:"business_id,omitempty"`
-	BusinessName string `json:"business_name,omitempty"`
-	ListingID    string `json:"listing_id,omitempty"`
-	ListingTitle string `json:"listing_title,omitempty"`
+	ID               string              `json:"id"`
+	ReporterID       string              `json:"reporter_id"`
+	ReporterName     string              `json:"reporter_name"`
+	Subject          string              `json:"subject"`
+	Message          string              `json:"message"`
+	BusinessID       string              `json:"business_id,omitempty"`
+	BusinessName     string              `json:"business_name,omitempty"`
+	ListingID        string              `json:"listing_id,omitempty"`
+	ListingTitle     string              `json:"listing_title,omitempty"`
+	Status           string              `json:"status"`
+	AdminNote        string              `json:"admin_note"`
+	CreatedAt        string              `json:"created_at"`
+	ReviewID         string              `json:"review_id,omitempty"`
+	ReviewAuthorID   string              `json:"review_author_id,omitempty"`
+	ReviewAuthorName string              `json:"review_author_name,omitempty"`
+	ReviewAuthorEmail string             `json:"review_author_email,omitempty"`
+	ReviewComment    string              `json:"review_comment,omitempty"`
+	ReviewRating     int                 `json:"review_rating,omitempty"`
+	ReviewHistory    []ReviewReservation `json:"review_history,omitempty"`
+}
+
+type ReviewReservation struct {
+	BusinessName string `json:"business_name"`
+	ListingTitle string `json:"listing_title"`
 	Status       string `json:"status"`
-	AdminNote    string `json:"admin_note"`
 	CreatedAt    string `json:"created_at"`
 }

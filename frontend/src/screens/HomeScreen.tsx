@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, StyleSheet, ScrollView, TextInput, TouchableOpacity, SafeAreaView, ActivityIndicator, Alert, Platform, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect } from '@react-navigation/native';
 import theme from '../constants/theme';
 import SurpriseBagCard from '../components/SurpriseBagCard';
 import { bagService } from '../services/bag.service';
@@ -8,6 +9,12 @@ import { preferencesService, UserPreferences } from '../services/preferences.ser
 import DistanceSlider from '../components/DistanceSlider';
 
 const CATEGORIES = ['Tümü', 'Fırın', 'Kafe', 'Tatlı', 'Yemek'];
+const broadCategory = (category: string) => {
+  if (category === 'Pastane') return 'Tatlı';
+  if (category === 'Çay evi') return 'Kafe';
+  if (['Restoran', 'Hızlı yemek', 'Market', 'Manav', 'Şarküteri', 'Kasap', 'Diğer'].includes(category)) return 'Yemek';
+  return category;
+};
 
 const HomeScreen = ({ navigation }: any) => {
   const [activeCategory, setActiveCategory] = useState('Tümü');
@@ -17,6 +24,7 @@ const HomeScreen = ({ navigation }: any) => {
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [retryCount, setRetryCount] = useState(0);
+  const [sortByRating, setSortByRating] = useState(false);
   const [preferences, setPreferences] = useState<UserPreferences>({
     searchRadiusKm: 5,
     notificationsEnabled: true,
@@ -26,10 +34,10 @@ const HomeScreen = ({ navigation }: any) => {
   const { width } = useWindowDimensions();
   const webColumns = width >= 1440 ? 5 : width >= 1150 ? 4 : width >= 900 ? 3 : 2;
   const webGridWidth = (width - theme.SIZES.l * 2 - (webColumns - 1) * theme.SIZES.m) / webColumns;
-  const displayedBags = activeCategory === 'Tümü' && preferences.favoriteCategories.length > 0
+  const displayedBags = !sortByRating && activeCategory === 'Tümü' && preferences.favoriteCategories.length > 0
     ? [
-        ...bags.filter((bag) => preferences.favoriteCategories.includes(bag.category)),
-        ...bags.filter((bag) => !preferences.favoriteCategories.includes(bag.category)),
+        ...bags.filter((bag) => preferences.favoriteCategories.includes(broadCategory(bag.category))),
+        ...bags.filter((bag) => !preferences.favoriteCategories.includes(broadCategory(bag.category))),
       ]
     : bags;
 
@@ -56,7 +64,7 @@ const HomeScreen = ({ navigation }: any) => {
     return () => clearTimeout(timeout);
   }, [searchQuery]);
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     const fetchBags = async () => {
       setIsLoading(true);
       setLoadError('');
@@ -66,7 +74,8 @@ const HomeScreen = ({ navigation }: any) => {
           debouncedSearchQuery,
           preferences.location?.latitude,
           preferences.location?.longitude,
-          preferences.searchRadiusKm * 1000
+          preferences.searchRadiusKm * 1000,
+          sortByRating ? 'rating' : ''
         );
         if (!isCancelled) setBags(response.data);
       } catch (error) {
@@ -92,7 +101,8 @@ const HomeScreen = ({ navigation }: any) => {
     preferences.location?.longitude,
     preferences.searchRadiusKm,
     retryCount,
-  ]);
+    sortByRating,
+  ]));
 
   return (
     <SafeAreaView style={styles.container}>
@@ -162,6 +172,14 @@ const HomeScreen = ({ navigation }: any) => {
         )}
 
         {/* Liste Başlığı */}
+        <View style={styles.sectionHeader}>
+          <TouchableOpacity onPress={() => navigation.navigate('CompanyDirectory')} accessibilityRole="button">
+            <Text style={styles.seeMapText}>Tüm işletmeleri gör →</Text>
+          </TouchableOpacity>
+          <TouchableOpacity onPress={() => setSortByRating(!sortByRating)} accessibilityRole="button">
+            <Text style={styles.seeMapText}>Sıralama: {sortByRating ? 'İşletme puanı' : 'Mesafe'} ▾</Text>
+          </TouchableOpacity>
+        </View>
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Yakınında, bu akşam</Text>
           <TouchableOpacity style={styles.seeMapBtn} onPress={() => navigation.navigate('Map')}>
