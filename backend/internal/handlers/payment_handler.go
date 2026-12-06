@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"mime"
 	"net/http"
+	"net/url"
+	"os"
 	"strings"
 
 	"nightbag/internal/core/domain"
@@ -148,12 +150,22 @@ func (h *PaymentHandler) callback(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	if err := h.service.HandleCallbackToken(r.Context(), token); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
+	status := "failed"
+	if err := h.service.HandleCallbackToken(r.Context(), token); err == nil {
+		status = "success"
 	}
-	writeJSON(w, http.StatusOK, map[string]string{
-		"status":  "processed",
-		"message": "Ödeme sonucu iyzico üzerinden doğrulandı.",
-	})
+
+	appReturnURL := strings.TrimSpace(os.Getenv("IYZICO_APP_RETURN_URL"))
+	if appReturnURL == "" {
+		appReturnURL = "nightbag://payment/complete"
+	}
+	redirectURL, parseErr := url.Parse(appReturnURL)
+	if parseErr != nil {
+		redirectURL, _ = url.Parse("nightbag://payment/complete")
+	}
+	query := redirectURL.Query()
+	query.Set("token", token)
+	query.Set("status", status)
+	redirectURL.RawQuery = query.Encode()
+	http.Redirect(w, r, redirectURL.String(), http.StatusSeeOther)
 }

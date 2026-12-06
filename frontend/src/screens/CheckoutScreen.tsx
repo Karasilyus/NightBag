@@ -43,8 +43,9 @@ const CheckoutScreen = ({ route, navigation }: any) => {
           window.location.assign(checkout.payment_page_url);
           return;
         } else {
-          const browserResult = await WebBrowser.openBrowserAsync(checkout.payment_page_url);
-          if (browserResult.type === 'cancel') {
+          const redirectUrl = 'nightbag://payment/complete';
+          const browserResult = await WebBrowser.openAuthSessionAsync(checkout.payment_page_url, redirectUrl);
+          if (browserResult.type === 'cancel' || browserResult.type === 'dismiss') {
             throw new Error('Ödeme işlemi tarayıcıda iptal edildi.');
           }
         }
