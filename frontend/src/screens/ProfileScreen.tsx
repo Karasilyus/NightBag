@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, SafeAreaView, ScrollView, TouchableOpacity, Image, Modal, Pressable, Switch, Linking, Platform, TextInput } from 'react-native';
+import { ActivityIndicator, View, Text, StyleSheet, SafeAreaView, ScrollView, TouchableOpacity, Image, Modal, Pressable, Switch, Linking, Platform, TextInput } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import theme from '../constants/theme';
 import { authService } from '../services/auth.service';
@@ -10,7 +10,21 @@ import { reservationService } from '../services/reservation.service';
 import { notificationsService } from '../services/notifications.service';
 import { NotificationPermissionResult } from '../services/notifications.types';
 import LegalDraftNotice from '../components/LegalDraftNotice';
-import { adminService } from '../services/admin.service';
+import { adminService, PageMetadata, UserComplaint } from '../services/admin.service';
+
+const EMPTY_COMPLAINTS_PAGE: PageMetadata = {
+  page: 1,
+  page_size: 20,
+  total: 0,
+  total_pages: 0,
+};
+
+const complaintStatusLabel: Record<string, string> = {
+  open: 'Yeni',
+  in_review: 'İncelemede',
+  resolved: 'Çözüldü',
+  rejected: 'Reddedildi',
+};
 
 const ProfileScreen = ({ navigation }: any) => {
   const [user, setUser] = useState({ 
@@ -31,11 +45,15 @@ const ProfileScreen = ({ navigation }: any) => {
     location: null,
     favoriteCategories: [],
   });
-  const [activeModal, setActiveModal] = useState<'location' | 'privacy' | 'help' | null>(null);
+  const [activeModal, setActiveModal] = useState<'location' | 'privacy' | 'help' | 'complaints' | null>(null);
   const [supportError, setSupportError] = useState('');
   const [complaintSubject, setComplaintSubject] = useState('');
   const [complaintMessage, setComplaintMessage] = useState('');
   const [complaintSuccess, setComplaintSuccess] = useState('');
+  const [myComplaints, setMyComplaints] = useState<UserComplaint[]>([]);
+  const [myComplaintsPagination, setMyComplaintsPagination] = useState(EMPTY_COMPLAINTS_PAGE);
+  const [myComplaintsLoading, setMyComplaintsLoading] = useState(false);
+  const [myComplaintsError, setMyComplaintsError] = useState('');
   const [passwordChangeRequired, setPasswordChangeRequired] = useState(false);
   const [settingsError, setSettingsError] = useState('');
   const [pushRegistrationMessage, setPushRegistrationMessage] = useState('');
@@ -242,8 +260,23 @@ const ProfileScreen = ({ navigation }: any) => {
       setComplaintSubject('');
       setComplaintMessage('');
       setComplaintSuccess('Şikayetiniz alındı. İlgili ekip en kısa sürede inceleyecek.');
-    } catch (error) {
+    } catch {
       setSupportError('Şikayet gönderilemedi. Lütfen tekrar deneyin.');
+    }
+  };
+
+  const loadMyComplaints = async (page = 1) => {
+    setMyComplaintsLoading(true);
+    setMyComplaintsError('');
+    try {
+      const response = await adminService.getMyComplaints({ page, page_size: 20 });
+      setMyComplaints(response.data.items);
+      setMyComplaintsPagination(response.data.pagination);
+    } catch (error) {
+      console.error('Kullanıcı şikayetleri yüklenemedi:', error);
+      setMyComplaintsError('Şikayetler yüklenemedi. Bağlantını kontrol edip tekrar dene.');
+    } finally {
+      setMyComplaintsLoading(false);
     }
   };
 
@@ -620,9 +653,104 @@ const ProfileScreen = ({ navigation }: any) => {
                 <TouchableOpacity style={styles.modalPrimaryButton} onPress={submitComplaint}>
                   <Text style={styles.modalPrimaryText}>Şikayet gönder</Text>
                 </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.complaintsHistoryButton}
+                  onPress={() => {
+                    setActiveModal('complaints');
+                    void loadMyComplaints(1);
+                  }}
+                  accessibilityRole="button"
+                >
+                  <Ionicons name="receipt-outline" size={18} color={theme.COLORS.primary} />
+                  <Text style={styles.complaintsHistoryText}>Şikayetlerimin durumunu gör</Text>
+                </TouchableOpacity>
                 <TouchableOpacity style={styles.supportEmailButton} onPress={openSupportEmail}>
                   <Text style={styles.supportEmailText}>E-posta ile destek</Text>
                 </TouchableOpacity>
+              </>
+            )}
+
+            {activeModal === 'complaints' && (
+              <>
+                <View style={styles.complaintsHeader}>
+                  <Text style={styles.modalTitle}>Şikayetlerim</Text>
+                  <TouchableOpacity
+                    style={styles.complaintsBackButton}
+                    onPress={() => setActiveModal('help')}
+                    accessibilityRole="button"
+                    accessibilityLabel="Şikayet formuna dön"
+                  >
+                    <Ionicons name="add" size={18} color={theme.COLORS.primary} />
+                    <Text style={styles.complaintsHistoryText}>Yeni şikayet</Text>
+                  </TouchableOpacity>
+                </View>
+                <Text style={styles.modalDescription}>Gönderdiğin şikayetlerin inceleme durumunu buradan takip edebilirsin.</Text>
+                {myComplaintsLoading ? (
+                  <View style={styles.complaintsLoading}>
+                    <ActivityIndicator size="small" color={theme.COLORS.primary} />
+                    <Text style={styles.complaintsEmptyText}>Şikayetler yükleniyor...</Text>
+                  </View>
+                ) : myComplaintsError ? (
+                  <View style={styles.complaintsEmpty}>
+                    <Text style={styles.supportError}>{myComplaintsError}</Text>
+                    <TouchableOpacity style={styles.modalPrimaryButton} onPress={() => void loadMyComplaints(myComplaintsPagination.page)}>
+                      <Text style={styles.modalPrimaryText}>Tekrar dene</Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : myComplaints.length === 0 ? (
+                  <View style={styles.complaintsEmpty}>
+                    <Text style={styles.complaintsEmptyText}>Henüz gönderilmiş bir şikayetin yok.</Text>
+                  </View>
+                ) : (
+                  <View style={styles.myComplaintsList}>
+                    {myComplaints.map((complaint) => (
+                      <View key={complaint.id} style={styles.myComplaintCard}>
+                        <View style={styles.myComplaintHeader}>
+                          <Text style={styles.myComplaintTitle}>{complaint.subject || 'Şikayet'}</Text>
+                          <Text style={[styles.myComplaintStatus, complaint.status === 'resolved' && styles.myComplaintStatusResolved, complaint.status === 'rejected' && styles.myComplaintStatusRejected]}>
+                            {complaintStatusLabel[complaint.status] || 'İşleniyor'}
+                          </Text>
+                        </View>
+                        <Text style={styles.myComplaintDate}>{complaint.created_at}</Text>
+                        {(complaint.business_name || complaint.listing_title) && (
+                          <Text style={styles.myComplaintTarget}>
+                            {[complaint.business_name, complaint.listing_title].filter(Boolean).join(' · ')}
+                          </Text>
+                        )}
+                        <Text style={styles.myComplaintMessage}>{complaint.message}</Text>
+                        {complaint.admin_note ? (
+                          <View style={styles.adminReply}>
+                            <Text style={styles.adminReplyLabel}>NightBag yanıtı</Text>
+                            <Text style={styles.adminReplyText}>{complaint.admin_note}</Text>
+                          </View>
+                        ) : null}
+                      </View>
+                    ))}
+                    <View style={styles.myComplaintsPagination}>
+                      <TouchableOpacity
+                        style={styles.complaintsPageButton}
+                        onPress={() => void loadMyComplaints(myComplaintsPagination.page - 1)}
+                        disabled={myComplaintsLoading || myComplaintsPagination.page <= 1}
+                        accessibilityRole="button"
+                        accessibilityLabel="Önceki şikayetler"
+                      >
+                        <Ionicons name="chevron-back" size={18} color={theme.COLORS.primary} />
+                      </TouchableOpacity>
+                      <Text style={styles.complaintsEmptyText}>
+                        {myComplaintsPagination.page} / {myComplaintsPagination.total_pages} · {myComplaintsPagination.total} kayıt
+                      </Text>
+                      <TouchableOpacity
+                        style={styles.complaintsPageButton}
+                        onPress={() => void loadMyComplaints(myComplaintsPagination.page + 1)}
+                        disabled={myComplaintsLoading || myComplaintsPagination.page >= myComplaintsPagination.total_pages}
+                        accessibilityRole="button"
+                        accessibilityLabel="Sonraki şikayetler"
+                      >
+                        <Ionicons name="chevron-forward" size={18} color={theme.COLORS.primary} />
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                )}
               </>
             )}
             </ScrollView>
@@ -692,6 +820,28 @@ const styles = StyleSheet.create({
   supportTextarea: { minHeight: 110, paddingVertical: theme.SIZES.m },
   supportEmailButton: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   supportEmailText: { ...theme.FONTS.caption, color: theme.COLORS.primary, fontWeight: '600' },
+  complaintsHistoryButton: { minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: theme.SIZES.s },
+  complaintsHistoryText: { ...theme.FONTS.caption, color: theme.COLORS.primary, fontWeight: '700' },
+  complaintsHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: theme.SIZES.s },
+  complaintsBackButton: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 2 },
+  complaintsLoading: { minHeight: 120, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: theme.SIZES.s },
+  complaintsEmpty: { paddingVertical: theme.SIZES.l, alignItems: 'center' },
+  complaintsEmptyText: { ...theme.FONTS.caption, color: theme.COLORS.textSecondary, textAlign: 'center' },
+  myComplaintsList: { gap: theme.SIZES.m },
+  myComplaintCard: { padding: theme.SIZES.m, borderRadius: theme.SIZES.radius, borderWidth: 1, borderColor: theme.COLORS.border, backgroundColor: theme.COLORS.card },
+  myComplaintHeader: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: theme.SIZES.s },
+  myComplaintTitle: { ...theme.FONTS.body2, flex: 1, color: theme.COLORS.text, fontWeight: '700' },
+  myComplaintStatus: { ...theme.FONTS.caption, overflow: 'hidden', borderRadius: 12, paddingHorizontal: 9, paddingVertical: 5, color: '#8A5B12', backgroundColor: '#FFF1CF', fontWeight: '700' },
+  myComplaintStatusResolved: { color: theme.COLORS.primary, backgroundColor: '#E4F2E6' },
+  myComplaintStatusRejected: { color: theme.COLORS.error, backgroundColor: '#FDEAE7' },
+  myComplaintDate: { ...theme.FONTS.caption, color: theme.COLORS.textSecondary, marginTop: 6 },
+  myComplaintTarget: { ...theme.FONTS.caption, color: theme.COLORS.primary, marginTop: theme.SIZES.s },
+  myComplaintMessage: { ...theme.FONTS.body2, color: theme.COLORS.text, lineHeight: 20, marginTop: theme.SIZES.s },
+  adminReply: { marginTop: theme.SIZES.m, padding: theme.SIZES.s, borderRadius: theme.SIZES.s, backgroundColor: theme.COLORS.tagBackground },
+  adminReplyLabel: { ...theme.FONTS.caption, color: theme.COLORS.primary, fontWeight: '700' },
+  adminReplyText: { ...theme.FONTS.caption, color: theme.COLORS.text, lineHeight: 18, marginTop: 2 },
+  myComplaintsPagination: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: theme.SIZES.s },
+  complaintsPageButton: { width: 40, height: 40, borderRadius: 10, borderWidth: 1, borderColor: theme.COLORS.border, alignItems: 'center', justifyContent: 'center' },
   settingsError: { ...theme.FONTS.caption, color: theme.COLORS.error, marginBottom: theme.SIZES.s },
   favCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: theme.COLORS.card, padding: theme.SIZES.m, borderRadius: theme.SIZES.radius, marginBottom: theme.SIZES.m, borderWidth: 1, borderColor: theme.COLORS.border, gap: theme.SIZES.s },
   favImage: { width: 48, height: 48, borderRadius: 24 },

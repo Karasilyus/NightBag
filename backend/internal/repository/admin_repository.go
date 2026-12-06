@@ -17,6 +17,28 @@ func NewAdminRepository(pool *pgxpool.Pool) *AdminRepository {
 	return &AdminRepository{pool: pool}
 }
 
+func paginate(page, pageSize, total int) (int, int, domain.PageMetadata) {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 {
+		pageSize = 20
+	}
+	totalPages := (total + pageSize - 1) / pageSize
+	if totalPages > 0 && page > totalPages {
+		page = totalPages
+	}
+	if totalPages == 0 {
+		page = 1
+	}
+	return page, (page - 1) * pageSize, domain.PageMetadata{
+		Page:       page,
+		PageSize:   pageSize,
+		Total:      total,
+		TotalPages: totalPages,
+	}
+}
+
 func (r *AdminRepository) Dashboard(ctx context.Context) (*domain.AdminDashboard, error) {
 	var d domain.AdminDashboard
 	err := r.pool.QueryRow(ctx, `
@@ -35,7 +57,31 @@ func (r *AdminRepository) Dashboard(ctx context.Context) (*domain.AdminDashboard
 	return &d, err
 }
 
-func (r *AdminRepository) Businesses(ctx context.Context) ([]domain.AdminBusiness, error) {
+func (r *AdminRepository) Businesses(
+	ctx context.Context,
+	page, pageSize int,
+	search, createdFrom, createdTo, sortOrder string,
+) (domain.PaginatedResponse[domain.AdminBusiness], error) {
+	var total int
+	err := r.pool.QueryRow(ctx, `
+		SELECT COUNT(*)
+		FROM businesses b
+		JOIN users u ON u.id = b.owner_id
+		WHERE ($1 = '' OR b.name ILIKE '%' || $1 || '%'
+		       OR u.full_name ILIKE '%' || $1 || '%' OR u.email ILIKE '%' || $1 || '%')
+		  AND (NULLIF($2, '') IS NULL OR b.created_at >= NULLIF($2, '')::date)
+		  AND (NULLIF($3, '') IS NULL OR b.created_at < NULLIF($3, '')::date + interval '1 day')`,
+		search, createdFrom, createdTo,
+	).Scan(&total)
+	if err != nil {
+		return domain.PaginatedResponse[domain.AdminBusiness]{}, err
+	}
+	page, offset, metadata := paginate(page, pageSize, total)
+	order := "DESC"
+	if sortOrder == "asc" {
+		order = "ASC"
+	}
+
 	rows, err := r.pool.Query(ctx, `
 		SELECT b.id::text, b.name, b.category::text, COALESCE(b.description,''), b.address,
 		       COALESCE(b.district,''), b.city, COALESCE(b.phone,''),
@@ -51,11 +97,16 @@ func (r *AdminRepository) Businesses(ctx context.Context) ([]domain.AdminBusines
 		JOIN users u ON u.id = b.owner_id
 		LEFT JOIN bag_listings l ON l.business_id = b.id
 		LEFT JOIN reservations r ON r.listing_id = l.id
+		WHERE ($1 = '' OR b.name ILIKE '%' || $1 || '%'
+		       OR u.full_name ILIKE '%' || $1 || '%' OR u.email ILIKE '%' || $1 || '%')
+		  AND (NULLIF($2, '') IS NULL OR b.created_at >= NULLIF($2, '')::date)
+		  AND (NULLIF($3, '') IS NULL OR b.created_at < NULLIF($3, '')::date + interval '1 day')
 		GROUP BY b.id, b.name, b.category, b.description, b.address, b.district, b.city, b.phone,
 		         u.full_name, u.email, b.approval_status, b.rejection_reason, b.is_active, b.created_at
-		ORDER BY b.created_at DESC`)
+		ORDER BY b.created_at `+order+`, b.id `+order+`
+		LIMIT $4 OFFSET $5`, search, createdFrom, createdTo, pageSize, offset)
 	if err != nil {
-		return nil, err
+		return domain.PaginatedResponse[domain.AdminBusiness]{}, err
 	}
 	defer rows.Close()
 	items := []domain.AdminBusiness{}
@@ -65,11 +116,14 @@ func (r *AdminRepository) Businesses(ctx context.Context) ([]domain.AdminBusines
 			&b.Phone, &b.Lat, &b.Lon, &b.OwnerName, &b.OwnerEmail, &b.ApprovalStatus,
 			&b.RejectionReason, &b.IsActive, &b.BagsSold, &b.Revenue, &b.Customers, &b.AveragePrice,
 			&b.CreatedAt); err != nil {
-			return nil, err
+			return domain.PaginatedResponse[domain.AdminBusiness]{}, err
 		}
 		items = append(items, b)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return domain.PaginatedResponse[domain.AdminBusiness]{}, err
+	}
+	return domain.PaginatedResponse[domain.AdminBusiness]{Items: items, Pagination: metadata}, nil
 }
 
 func (r *AdminRepository) BusinessStats(ctx context.Context, businessID string) (*domain.AdminBusinessStats, error) {
@@ -171,13 +225,40 @@ func (r *AdminRepository) UpdateBusiness(ctx context.Context, businessID string,
 	return &out, err
 }
 
-func (r *AdminRepository) Users(ctx context.Context) ([]domain.AdminUser, error) {
+func (r *AdminRepository) Users(
+	ctx context.Context,
+	page, pageSize int,
+	search, createdFrom, createdTo, sortOrder string,
+) (domain.PaginatedResponse[domain.AdminUser], error) {
+	var total int
+	err := r.pool.QueryRow(ctx, `
+		SELECT COUNT(*)
+		FROM users
+		WHERE ($1 = '' OR full_name ILIKE '%' || $1 || '%' OR email ILIKE '%' || $1 || '%')
+		  AND (NULLIF($2, '') IS NULL OR created_at >= NULLIF($2, '')::date)
+		  AND (NULLIF($3, '') IS NULL OR created_at < NULLIF($3, '')::date + interval '1 day')`,
+		search, createdFrom, createdTo,
+	).Scan(&total)
+	if err != nil {
+		return domain.PaginatedResponse[domain.AdminUser]{}, err
+	}
+	page, offset, metadata := paginate(page, pageSize, total)
+	order := "DESC"
+	if sortOrder == "asc" {
+		order = "ASC"
+	}
+
 	rows, err := r.pool.Query(ctx, `
 		SELECT id::text,full_name,email,role::text,COALESCE(phone,''),
 		       is_banned,password_change_required,created_at
-		FROM users ORDER BY created_at DESC`)
+		FROM users
+		WHERE ($1 = '' OR full_name ILIKE '%' || $1 || '%' OR email ILIKE '%' || $1 || '%')
+		  AND (NULLIF($2, '') IS NULL OR created_at >= NULLIF($2, '')::date)
+		  AND (NULLIF($3, '') IS NULL OR created_at < NULLIF($3, '')::date + interval '1 day')
+		ORDER BY created_at `+order+`, id `+order+`
+		LIMIT $4 OFFSET $5`, search, createdFrom, createdTo, pageSize, offset)
 	if err != nil {
-		return nil, err
+		return domain.PaginatedResponse[domain.AdminUser]{}, err
 	}
 	defer rows.Close()
 	items := []domain.AdminUser{}
@@ -185,11 +266,14 @@ func (r *AdminRepository) Users(ctx context.Context) ([]domain.AdminUser, error)
 		var u domain.AdminUser
 		if err := rows.Scan(&u.ID, &u.FullName, &u.Email, &u.Role, &u.Phone,
 			&u.IsBanned, &u.PasswordChangeRequired, &u.CreatedAt); err != nil {
-			return nil, err
+			return domain.PaginatedResponse[domain.AdminUser]{}, err
 		}
 		items = append(items, u)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return domain.PaginatedResponse[domain.AdminUser]{}, err
+	}
+	return domain.PaginatedResponse[domain.AdminUser]{Items: items, Pagination: metadata}, nil
 }
 
 func (r *AdminRepository) SetUserBan(ctx context.Context, userID string, banned bool) error {
@@ -292,7 +376,30 @@ func (r *AdminRepository) CreateComplaint(ctx context.Context, reporterID, subje
 	return &c, err
 }
 
-func (r *AdminRepository) Complaints(ctx context.Context) ([]domain.Complaint, error) {
+func (r *AdminRepository) Complaints(
+	ctx context.Context,
+	page, pageSize int,
+	search, status string,
+) (domain.PaginatedResponse[domain.Complaint], error) {
+	var total int
+	err := r.pool.QueryRow(ctx, `
+		SELECT COUNT(*)
+		FROM complaints c JOIN users u ON u.id=c.reporter_id
+		LEFT JOIN businesses b ON b.id=c.business_id
+		LEFT JOIN bag_listings l ON l.id=c.listing_id
+		WHERE ($1 = '' OR c.status = $1)
+		  AND ($2 = '' OR c.subject ILIKE '%' || $2 || '%'
+		       OR c.message ILIKE '%' || $2 || '%'
+		       OR u.full_name ILIKE '%' || $2 || '%'
+		       OR COALESCE(b.name, '') ILIKE '%' || $2 || '%'
+		       OR COALESCE(l.title, '') ILIKE '%' || $2 || '%')`,
+		status, search,
+	).Scan(&total)
+	if err != nil {
+		return domain.PaginatedResponse[domain.Complaint]{}, err
+	}
+	page, offset, metadata := paginate(page, pageSize, total)
+
 	rows, err := r.pool.Query(ctx, `
 		SELECT c.id::text,c.reporter_id::text,u.full_name,c.subject,c.message,
 		       COALESCE(c.business_id::text,''),COALESCE(b.name,''),
@@ -304,9 +411,16 @@ func (r *AdminRepository) Complaints(ctx context.Context) ([]domain.Complaint, e
 		LEFT JOIN businesses b ON b.id=c.business_id
 		LEFT JOIN bag_listings l ON l.id=c.listing_id
 		LEFT JOIN users reviewer ON reviewer.id=c.review_author_id
-		ORDER BY c.created_at DESC`)
+		WHERE ($1 = '' OR c.status = $1)
+		  AND ($2 = '' OR c.subject ILIKE '%' || $2 || '%'
+		       OR c.message ILIKE '%' || $2 || '%'
+		       OR u.full_name ILIKE '%' || $2 || '%'
+		       OR COALESCE(b.name, '') ILIKE '%' || $2 || '%'
+		       OR COALESCE(l.title, '') ILIKE '%' || $2 || '%')
+		ORDER BY c.created_at DESC, c.id DESC
+		LIMIT $3 OFFSET $4`, status, search, pageSize, offset)
 	if err != nil {
-		return nil, err
+		return domain.PaginatedResponse[domain.Complaint]{}, err
 	}
 	defer rows.Close()
 	items := []domain.Complaint{}
@@ -315,12 +429,12 @@ func (r *AdminRepository) Complaints(ctx context.Context) ([]domain.Complaint, e
 		if err := rows.Scan(&c.ID, &c.ReporterID, &c.ReporterName, &c.Subject, &c.Message,
 			&c.BusinessID, &c.BusinessName, &c.ListingID, &c.ListingTitle, &c.Status, &c.AdminNote, &c.CreatedAt,
 			&c.ReviewID, &c.ReviewAuthorID, &c.ReviewAuthorName, &c.ReviewAuthorEmail, &c.ReviewComment, &c.ReviewRating); err != nil {
-			return nil, err
+			return domain.PaginatedResponse[domain.Complaint]{}, err
 		}
 		items = append(items, c)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return domain.PaginatedResponse[domain.Complaint]{}, err
 	}
 	rows.Close()
 	for i := range items {
@@ -329,10 +443,54 @@ func (r *AdminRepository) Complaints(ctx context.Context) ([]domain.Complaint, e
 		}
 		items[i].ReviewHistory, err = r.reviewReservationHistory(ctx, items[i].ReviewAuthorID, items[i].BusinessID)
 		if err != nil {
-			return nil, err
+			return domain.PaginatedResponse[domain.Complaint]{}, err
 		}
 	}
-	return items, nil
+	return domain.PaginatedResponse[domain.Complaint]{Items: items, Pagination: metadata}, nil
+}
+
+func (r *AdminRepository) UserComplaints(
+	ctx context.Context,
+	userID string,
+	page, pageSize int,
+) (domain.PaginatedResponse[domain.UserComplaint], error) {
+	var total int
+	if err := r.pool.QueryRow(ctx,
+		`SELECT COUNT(*) FROM complaints WHERE reporter_id=$1`, userID,
+	).Scan(&total); err != nil {
+		return domain.PaginatedResponse[domain.UserComplaint]{}, err
+	}
+	page, offset, metadata := paginate(page, pageSize, total)
+	rows, err := r.pool.Query(ctx, `
+		SELECT c.id::text,COALESCE(c.subject,''),COALESCE(c.message,''),
+		       COALESCE(b.name,''),COALESCE(l.title,''),c.status,COALESCE(c.admin_note,''),
+		       to_char(c.created_at,'DD.MM.YYYY HH24:MI')
+		FROM complaints c
+		LEFT JOIN businesses b ON b.id=c.business_id
+		LEFT JOIN bag_listings l ON l.id=c.listing_id
+		WHERE c.reporter_id=$1
+		ORDER BY c.created_at DESC, c.id DESC
+		LIMIT $2 OFFSET $3`, userID, pageSize, offset)
+	if err != nil {
+		return domain.PaginatedResponse[domain.UserComplaint]{}, err
+	}
+	defer rows.Close()
+
+	items := []domain.UserComplaint{}
+	for rows.Next() {
+		var complaint domain.UserComplaint
+		if err := rows.Scan(
+			&complaint.ID, &complaint.Subject, &complaint.Message, &complaint.BusinessName,
+			&complaint.ListingTitle, &complaint.Status, &complaint.AdminNote, &complaint.CreatedAt,
+		); err != nil {
+			return domain.PaginatedResponse[domain.UserComplaint]{}, err
+		}
+		items = append(items, complaint)
+	}
+	if err := rows.Err(); err != nil {
+		return domain.PaginatedResponse[domain.UserComplaint]{}, err
+	}
+	return domain.PaginatedResponse[domain.UserComplaint]{Items: items, Pagination: metadata}, nil
 }
 
 func (r *AdminRepository) reviewReservationHistory(ctx context.Context, userID, businessID string) ([]domain.ReviewReservation, error) {

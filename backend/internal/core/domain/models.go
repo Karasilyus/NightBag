@@ -228,6 +228,18 @@ type AdminDashboard struct {
 	RevenueMonth      float64 `json:"revenue_month"`
 }
 
+type PageMetadata struct {
+	Page       int `json:"page"`
+	PageSize   int `json:"page_size"`
+	Total      int `json:"total"`
+	TotalPages int `json:"total_pages"`
+}
+
+type PaginatedResponse[T any] struct {
+	Items      []T          `json:"items"`
+	Pagination PageMetadata `json:"pagination"`
+}
+
 type AdminBusiness struct {
 	ID              string    `json:"id"`
 	Name            string    `json:"name"`
@@ -299,6 +311,17 @@ type Complaint struct {
 	ReviewComment     string              `json:"review_comment,omitempty"`
 	ReviewRating      int                 `json:"review_rating,omitempty"`
 	ReviewHistory     []ReviewReservation `json:"review_history,omitempty"`
+}
+
+type UserComplaint struct {
+	ID           string `json:"id"`
+	Subject      string `json:"subject"`
+	Message      string `json:"message"`
+	BusinessName string `json:"business_name"`
+	ListingTitle string `json:"listing_title"`
+	Status       string `json:"status"`
+	AdminNote    string `json:"admin_note"`
+	CreatedAt    string `json:"created_at"`
 }
 
 type ReviewReservation struct {

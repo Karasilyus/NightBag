@@ -51,7 +51,27 @@ func (r *AdminRepository) PublicBusiness(ctx context.Context, id string) (*domai
 	return &b, nil
 }
 
-func (r *AdminRepository) BusinessReviews(ctx context.Context) ([]domain.AdminBusinessReview, error) {
+func (r *AdminRepository) BusinessReviews(
+	ctx context.Context,
+	page, pageSize int,
+	search string,
+) (domain.PaginatedResponse[domain.AdminBusinessReview], error) {
+	var total int
+	if err := r.pool.QueryRow(ctx, `
+		SELECT COUNT(*)
+		FROM reviews rv
+		JOIN businesses b ON b.id = rv.business_id
+		JOIN users u ON u.id = rv.user_id
+		WHERE rv.business_id IS NOT NULL
+		  AND ($1 = '' OR b.name ILIKE '%' || $1 || '%'
+		       OR u.full_name ILIKE '%' || $1 || '%'
+		       OR u.email ILIKE '%' || $1 || '%'
+		       OR rv.comment ILIKE '%' || $1 || '%')`,
+		search,
+	).Scan(&total); err != nil {
+		return domain.PaginatedResponse[domain.AdminBusinessReview]{}, err
+	}
+	page, offset, metadata := paginate(page, pageSize, total)
 	rows, err := r.pool.Query(ctx, `
 		SELECT rv.id::text, rv.business_id::text, b.name, rv.user_id::text,
 		       u.full_name, u.email, rv.rating::int, rv.comment,
@@ -60,9 +80,14 @@ func (r *AdminRepository) BusinessReviews(ctx context.Context) ([]domain.AdminBu
 		JOIN businesses b ON b.id = rv.business_id
 		JOIN users u ON u.id = rv.user_id
 		WHERE rv.business_id IS NOT NULL
-		ORDER BY rv.created_at DESC, rv.id DESC`)
+		  AND ($1 = '' OR b.name ILIKE '%' || $1 || '%'
+		       OR u.full_name ILIKE '%' || $1 || '%'
+		       OR u.email ILIKE '%' || $1 || '%'
+		       OR rv.comment ILIKE '%' || $1 || '%')
+		ORDER BY rv.created_at DESC, rv.id DESC
+		LIMIT $2 OFFSET $3`, search, pageSize, offset)
 	if err != nil {
-		return nil, err
+		return domain.PaginatedResponse[domain.AdminBusinessReview]{}, err
 	}
 	defer rows.Close()
 	items := []domain.AdminBusinessReview{}
@@ -72,21 +97,21 @@ func (r *AdminRepository) BusinessReviews(ctx context.Context) ([]domain.AdminBu
 			&item.ID, &item.BusinessID, &item.BusinessName, &item.ReviewerID,
 			&item.ReviewerName, &item.ReviewerEmail, &item.Rating, &item.Comment, &item.CreatedAt,
 		); err != nil {
-			return nil, err
+			return domain.PaginatedResponse[domain.AdminBusinessReview]{}, err
 		}
 		items = append(items, item)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return domain.PaginatedResponse[domain.AdminBusinessReview]{}, err
 	}
 	rows.Close()
 	for i := range items {
 		items[i].ReservationHistory, err = r.reviewReservationHistory(ctx, items[i].ReviewerID, items[i].BusinessID)
 		if err != nil {
-			return nil, err
+			return domain.PaginatedResponse[domain.AdminBusinessReview]{}, err
 		}
 	}
-	return items, nil
+	return domain.PaginatedResponse[domain.AdminBusinessReview]{Items: items, Pagination: metadata}, nil
 }
 
 func (r *AdminRepository) ReportBusinessReview(ctx context.Context, reporterID, reviewID, message string) error {
