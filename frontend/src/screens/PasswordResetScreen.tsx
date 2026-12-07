@@ -26,6 +26,9 @@ const PasswordResetScreen = ({ navigation }: { navigation: LegacyNavigation }) =
   const [confirmPassword, setConfirmPassword] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const strength = getPasswordStrengthScore(newPassword);
 
   useEffect(() => {
@@ -95,32 +98,74 @@ const PasswordResetScreen = ({ navigation }: { navigation: LegacyNavigation }) =
           <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
             <Text style={styles.description}>Hesap güvenliğin için önce mevcut şifreni doğrula.</Text>
             <Text style={styles.label}>Mevcut şifre</Text>
-            <TextInput
-              style={styles.input}
-              value={currentPassword}
-              onChangeText={setCurrentPassword}
-              secureTextEntry
-              autoCapitalize="none"
-              accessibilityLabel="Mevcut şifre"
-            />
+            <View style={styles.passwordInputContainer}>
+              <TextInput
+                style={styles.input}
+                value={currentPassword}
+                onChangeText={setCurrentPassword}
+                secureTextEntry={!showCurrentPassword}
+                autoCapitalize="none"
+                accessibilityLabel="Mevcut şifre"
+              />
+              <TouchableOpacity
+                style={styles.passwordToggle}
+                onPress={() => setShowCurrentPassword(!showCurrentPassword)}
+                accessibilityRole="button"
+                accessibilityLabel={showCurrentPassword ? 'Şifreyi gizle' : 'Şifreyi göster'}
+              >
+                <Ionicons
+                  name={showCurrentPassword ? 'eye-off' : 'eye'}
+                  size={20}
+                  color={theme.COLORS.textSecondary}
+                />
+              </TouchableOpacity>
+            </View>
             <Text style={styles.label}>Yeni şifre</Text>
-            <TextInput
-              style={styles.input}
-              value={newPassword}
-              onChangeText={setNewPassword}
-              secureTextEntry
-              autoCapitalize="none"
-              accessibilityLabel="Yeni şifre"
-            />
+            <View style={styles.passwordInputContainer}>
+              <TextInput
+                style={styles.input}
+                value={newPassword}
+                onChangeText={setNewPassword}
+                secureTextEntry={!showNewPassword}
+                autoCapitalize="none"
+                accessibilityLabel="Yeni şifre"
+              />
+              <TouchableOpacity
+                style={styles.passwordToggle}
+                onPress={() => setShowNewPassword(!showNewPassword)}
+                accessibilityRole="button"
+                accessibilityLabel={showNewPassword ? 'Şifreyi gizle' : 'Şifreyi göster'}
+              >
+                <Ionicons
+                  name={showNewPassword ? 'eye-off' : 'eye'}
+                  size={20}
+                  color={theme.COLORS.textSecondary}
+                />
+              </TouchableOpacity>
+            </View>
             <Text style={styles.label}>Yeni şifreyi tekrar gir</Text>
-            <TextInput
-              style={styles.input}
-              value={confirmPassword}
-              onChangeText={setConfirmPassword}
-              secureTextEntry
-              autoCapitalize="none"
-              accessibilityLabel="Yeni şifreyi tekrar gir"
-            />
+            <View style={styles.passwordInputContainer}>
+              <TextInput
+                style={styles.input}
+                value={confirmPassword}
+                onChangeText={setConfirmPassword}
+                secureTextEntry={!showConfirmPassword}
+                autoCapitalize="none"
+                accessibilityLabel="Yeni şifreyi tekrar gir"
+              />
+              <TouchableOpacity
+                style={styles.passwordToggle}
+                onPress={() => setShowConfirmPassword(!showConfirmPassword)}
+                accessibilityRole="button"
+                accessibilityLabel={showConfirmPassword ? 'Şifreyi gizle' : 'Şifreyi göster'}
+              >
+                <Ionicons
+                  name={showConfirmPassword ? 'eye-off' : 'eye'}
+                  size={20}
+                  color={theme.COLORS.textSecondary}
+                />
+              </TouchableOpacity>
+            </View>
             {errorMessage ? <Text style={styles.errorText}>{errorMessage}</Text> : null}
             <TouchableOpacity
               style={[styles.button, isSaving && styles.disabledButton]}
@@ -161,7 +206,9 @@ const styles = StyleSheet.create({
   title: { ...theme.FONTS.h2, color: theme.COLORS.text, textAlign: 'center', marginTop: theme.SIZES.l, marginBottom: theme.SIZES.s },
   description: { ...theme.FONTS.body2, color: theme.COLORS.textSecondary, lineHeight: 21, marginBottom: theme.SIZES.l },
   label: { ...theme.FONTS.caption, fontWeight: '600', color: theme.COLORS.text, marginBottom: theme.SIZES.xs },
-  input: { minHeight: 52, borderWidth: 1, borderColor: theme.COLORS.border, borderRadius: theme.SIZES.radius, paddingHorizontal: theme.SIZES.m, color: theme.COLORS.text, marginBottom: theme.SIZES.m, ...theme.FONTS.body2 },
+  passwordInputContainer: { position: 'relative', marginBottom: theme.SIZES.m },
+  input: { minHeight: 52, borderWidth: 1, borderColor: theme.COLORS.border, borderRadius: theme.SIZES.radius, paddingHorizontal: theme.SIZES.m, paddingRight: 48, color: theme.COLORS.text, ...theme.FONTS.body2 },
+  passwordToggle: { position: 'absolute', right: 12, top: 16, padding: 4 },
   errorText: { ...theme.FONTS.caption, color: theme.COLORS.error, textAlign: 'center', marginBottom: theme.SIZES.m },
   button: { minHeight: 48, alignItems: 'center', justifyContent: 'center', paddingHorizontal: theme.SIZES.xl, borderRadius: theme.SIZES.buttonRadius, backgroundColor: theme.COLORS.primary },
   disabledButton: { opacity: 0.65 },

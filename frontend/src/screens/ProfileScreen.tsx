@@ -147,7 +147,13 @@ const ProfileScreen = ({ navigation }: { navigation: LegacyNavigation }) => {
     };
 
     refreshUser();
-    const unsubscribe = navigation.addListener('focus', refreshUser);
+    const unsubscribe = navigation.addListener('focus', () => {
+      loadUser().catch((error) => {
+        console.error('Profil bilgileri yüklenemedi:', error);
+        setSettingsError('Profil bilgileri yüklenemedi. Lütfen tekrar deneyin.');
+      });
+      setPasswordChangeRequired(false);
+    });
     return unsubscribe;
   }, [navigation]);
 
@@ -528,7 +534,7 @@ const ProfileScreen = ({ navigation }: { navigation: LegacyNavigation }) => {
                       ((Platform.OS === 'web' || !preferences.notificationsEnabled)
                         && !place.notificationsEnabled)
                       || !arePreferencesLoaded
-                      || updatingFavoriteBusinessId !== null
+                      || updatingFavoriteBusinessId === place.businessId
                     }
                     trackColor={{ false: theme.COLORS.border, true: theme.COLORS.tagBackground }}
                     thumbColor={place.notificationsEnabled ? theme.COLORS.primary : '#f4f3f4'}
@@ -538,7 +544,7 @@ const ProfileScreen = ({ navigation }: { navigation: LegacyNavigation }) => {
                       disabled: ((Platform.OS === 'web' || !preferences.notificationsEnabled)
                         && !place.notificationsEnabled)
                         || !arePreferencesLoaded
-                        || updatingFavoriteBusinessId !== null,
+                        || updatingFavoriteBusinessId === place.businessId,
                     }}
                   />
                 </View>
